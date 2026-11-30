@@ -20,9 +20,11 @@ endif
 CXXFLAGS = -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude
 NVCCFLAGS = -O3 -std=c++17 -arch=$(ARCH) $(NVCC_CCBIN) -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma
 NVLIBS = -lgomp
+CUBLAS = -lcublas
 
 COMMON = src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp
 GPU_COMMON = src/gpu/embedding.cu
+DENSE = src/gpu/dense.cu
 HEADERS = $(wildcard include/*.h)
 
 HAVE_NVCC := $(shell which $(NVCC) 2>/dev/null)
@@ -32,7 +34,7 @@ ifeq ($(HAVE_NVCC),)
     endif
 endif
 CPU_TARGETS := bin/trace_info bin/check bin/cpu_ref bin/hot_profile
-GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/bench_pcie
+GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie
 
 ifeq ($(HAVE_NVCC),)
 all: $(CPU_TARGETS)
@@ -70,6 +72,10 @@ bin/gpu_tier_pool: src/gpu/gpu_tier_pool.cu src/cpu/cold_pool.cpp $(GPU_COMMON) 
 bin/gpu_tier_zerocopy: src/gpu/gpu_tier_zerocopy.cu $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
 	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_tier_zerocopy.cu $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
+
+bin/gpu_e2e: src/gpu/gpu_e2e.cu $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_e2e.cu $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS)
 
 bin/bench_pcie: src/tools/bench_pcie.cu
 	mkdir -p bin
