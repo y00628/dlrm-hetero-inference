@@ -185,6 +185,8 @@ if [ "$PART" = all ] || [ "$PART" = 2 ]; then
     echo "link gen seen during bench_pcie: $maxgen (x$width); max supported: $(cat "$OUT/pcie_link.txt")" | tee -a "$OUT/pcie_link.txt"
     grep '^|' "$OUT/bench_pcie.txt" || echo "  bench_pcie failed, see $OUT/bench_pcie.txt"
 
+    # Time only batches that were not used to rank the hot list (bin/hot_profile profiles the first half).
+    export HOLDOUT_FRAC=${HOLDOUT_FRAC:-0.5}
     for tag in $SWEEP_CFGS; do
         have_trace "$tag" || continue
         cfg=configs/$tag.cfg

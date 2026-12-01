@@ -152,6 +152,21 @@ int main(int argc, char** argv) {
     tr.batches.clear();
 
     int num_bags = batches[0].num_bags;
+
+    // Optional hold-out timing: HOLDOUT_FRAC=F cycles only over the batches after the first F of the trace,
+    // the same split bin/hot_profile uses (--profile-frac, default 0.5), so no timed batch was used to rank the hot list.
+    int cycle_start = 0;
+    if (const char* e = getenv("HOLDOUT_FRAC")) {
+        int nb = (int)batches.size();
+        int s = max(1, (int)(atof(e) * nb + 0.5));
+        if (s < nb) {
+            cycle_start = s;
+            printf("timing on hold-out batches %d..%d only (HOLDOUT_FRAC=%s)\n", s, nb - 1, e);
+        } else {
+            printf("HOLDOUT_FRAC=%s leaves no hold-out batches; using all batches\n", e);
+        }
+    }
+    const int cycle_len = (int)batches.size() - cycle_start;
     int max_lookups = 0;
     for (const auto& fb : batches) max_lookups = max(max_lookups, fb.num_lookups);
 
@@ -180,7 +195,7 @@ int main(int argc, char** argv) {
     double pcie_bytes = 0;
 
     for (int i = 0; i < WARMUP_BATCHES + TIMED_BATCHES; i++) {
-        int bi = i % batches.size();
+        int bi = cycle_start + i % cycle_len;
         auto& fb = batches[bi];
         double t0 = now_ms();
 

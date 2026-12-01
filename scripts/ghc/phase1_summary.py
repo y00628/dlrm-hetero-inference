@@ -96,9 +96,9 @@ def main():
         print()
         print("Notes: the pool dense column includes the bottom MLP, which overlaps with the CPU gather, so it is not additive with cpu_gather. Times are medians per batch over 50 batches after 5 warm-up batches. `pool H2D payload MB` is what "
               "is calculated from copy sizes (hot slots, offsets and one partial sum per bag); `cold rows as raw MB` is the "
-              "logical cold-vector payload, excluding metadata and cache effects, not measured bus traffic. The hot list is ranked on the first half of the trace and "
-              "the runs cycle through all batches, so the hit rate is slightly optimistic (see hot_profile output for the "
-              "hold-out rate).\n")
+              "logical cold-vector payload, excluding metadata and cache effects, not measured bus traffic. The hot list is ranked on the first half of the trace; "
+              "sweeps run with HOLDOUT_FRAC=0.5 time only the second half, so hit rates are hold-out rates (older runs "
+              "cycled through all batches and were slightly optimistic).\n")
     return 0
 
 
