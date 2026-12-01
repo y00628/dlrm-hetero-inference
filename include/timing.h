@@ -21,7 +21,7 @@ inline double now_ms() {
 }
 
 // Appends one CSV row per stage (writes the header if the file is new):
-//   impl,variant,config,gpus,B,alpha,L,D,mlp_top,stage,median_ms,p10_ms,p90_ms
+//   impl,variant,config,gpus,B,alpha,L,D,mlp_top,stage,median_ms,p10_ms,p90_ms,mean_ms
 // impl names: cpu_ref, gpu_single, gpu_tier_pool, gpu_tier_zerocopy,
 //             mgpu_table_emul, mgpu_table_nccl, mgpu_row_nccl, pytorch_dlrm
 // variant: free-form setting of this run without commas, e.g. "cache=0.25" ("" if none).
