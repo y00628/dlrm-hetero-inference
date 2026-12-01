@@ -6,7 +6,8 @@
 //   cache_fraction  fraction of all rows kept on the GPU, e.g. 0.25
 //   hot_file        int32 pairs (table, row), hottest first (from the hot-row profiler).
 //                   Without it the first rows of each table are cached (for correctness tests).
-// Writes data/gpu_tier_pool_<config>_b{0,1}_pooled.bin and appends to data/results.csv.
+// Runs the full model: the bottom MLP is launched before the CPU gather so it overlaps with it.
+// Writes data/gpu_tier_pool_<config>_b{0,1}_{pooled,ctr}.bin and appends to data/results.csv.
 
 #include <algorithm>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include "cold_pool.h"
 #include "config.h"
 #include "cuda_utils.h"
+#include "dense.h"
 #include "embedding.h"
 #include "init.h"
 #include "timing.h"
@@ -140,7 +142,12 @@ int main(int argc, char** argv) {
     printf("tables: %.2f GB in host memory, %lld rows (%.2f GB) cached on GPU\n", total_rows * D * 4.0 / 1e9,
            num_cached, num_cached * D * 4.0 / 1e9);
 
+    DenseStage dense;
+    dense.init(cfg);
+
     Trace tr = load_trace(cfg.trace_file);
+    vector<vector<float>> dense_in;  // dense features per batch
+    for (auto& b : tr.batches) dense_in.push_back(b.dense);
     auto batches = flatten_trace(tr, base);
     tr.batches.clear();
 
@@ -156,22 +163,33 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMallocHost(&h_cold_sum, (i64)num_bags * D * sizeof(float)));
 
     int *d_hot_offsets, *d_hot_slots;
-    float *d_cold_sum, *d_out;
+    float *d_cold_sum, *d_out, *d_dense, *d_ctr;
     CUDA_CHECK(cudaMalloc(&d_hot_offsets, (num_bags + 1) * sizeof(int)));
     CUDA_CHECK(cudaMalloc(&d_hot_slots, max_lookups * sizeof(int)));
     CUDA_CHECK(cudaMalloc(&d_cold_sum, (i64)num_bags * D * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_out, (i64)num_bags * D * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_dense, (i64)cfg.batch_size * cfg.num_dense * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_ctr, cfg.batch_size * sizeof(float)));
 
     cudaStream_t stream;
     CUDA_CHECK(cudaStreamCreate(&stream));
-    GpuTimer h2d_timer, lookup_timer;
+    dense.set_stream(stream);
+    GpuTimer h2d_timer, lookup_timer, bot_timer, top_timer;
     StageTimes times;
     long long hot_total = 0, cold_total = 0;
     double pcie_bytes = 0;
 
     for (int i = 0; i < WARMUP_BATCHES + TIMED_BATCHES; i++) {
-        auto& fb = batches[i % batches.size()];
+        int bi = i % batches.size();
+        auto& fb = batches[bi];
         double t0 = now_ms();
+
+        // GPU: bottom MLP on the dense features, running while the CPU gathers cold rows below
+        bot_timer.start(stream);
+        CUDA_CHECK(cudaMemcpyAsync(d_dense, dense_in[bi].data(), (size_t)cfg.batch_size * cfg.num_dense * sizeof(float),
+                                   cudaMemcpyHostToDevice, stream));
+        dense.bottom(d_dense, stream);
+        bot_timer.stop(stream);
 
         // CPU: split hot/cold and pool cold rows into h_cold_sum
         long long num_cold = 0;
@@ -191,6 +209,10 @@ int main(int argc, char** argv) {
         launch_pool(d_cache, d_hot_offsets, d_hot_slots, num_bags, D, d_cold_sum, d_out, stream);
         lookup_timer.stop(stream);
 
+        top_timer.start(stream);
+        dense.top_and_ctr(d_out, d_ctr, stream);
+        top_timer.stop(stream);
+
         CUDA_CHECK(cudaStreamSynchronize(stream));
         double total = now_ms() - t0;
 
@@ -198,11 +220,15 @@ int main(int argc, char** argv) {
             string path = "data/gpu_tier_pool_" + cfg.name + "_b" + to_string(i) + "_pooled.bin";
             dump_device(d_out, (size_t)num_bags * D, path);
             dump_device(d_out, (size_t)num_bags * D, "tier_b" + to_string(i) + "_pooled.bin");
+            string cp = "data/gpu_tier_pool_" + cfg.name + "_b" + to_string(i) + "_ctr.bin";
+            dump_device(d_ctr, cfg.batch_size, cp);
         }
         if (i >= WARMUP_BATCHES) {
             times["cpu_gather"].push_back(cpu_ms);
             times["h2d"].push_back(h2d_timer.elapsed_ms());
             times["lookup"].push_back(lookup_timer.elapsed_ms());
+            times["dense_bot"].push_back(bot_timer.elapsed_ms());
+            times["interact_top"].push_back(top_timer.elapsed_ms());
             times["total"].push_back(total);
             hot_total += num_hot;
             cold_total += num_cold;
@@ -225,6 +251,7 @@ int main(int argc, char** argv) {
     append_results(csv, cfg, "gpu_tier_pool", variant, 1, times);
 
     free_flat_batches(batches);
+    dense.destroy();
     free(host_table);
     cudaFreeHost(h_hot_offsets);
     cudaFreeHost(h_hot_slots);
@@ -234,6 +261,8 @@ int main(int argc, char** argv) {
     cudaFree(d_hot_slots);
     cudaFree(d_cold_sum);
     cudaFree(d_out);
+    cudaFree(d_dense);
+    cudaFree(d_ctr);
     cudaStreamDestroy(stream);
     return 0;
 }

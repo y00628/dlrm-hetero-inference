@@ -32,6 +32,13 @@ def grep(path, pattern):
     return m.groups() if m else None
 
 
+def dense_ms(stages):
+    """dense_bot + interact_top, or None if the run has no dense stage."""
+    if "dense_bot" not in stages or "interact_top" not in stages:
+        return None
+    return stages["dense_bot"] + stages["interact_top"]
+
+
 def fmt(x, nd=2):
     return "-" if x is None else f"{x:.{nd}f}"
 
@@ -53,13 +60,20 @@ def main():
         d = os.path.join(sweep, tag)
         res = medians(os.path.join(d, "results.csv"))
         single = res.get(("gpu_single", ""), {})
+        e2e = res.get(("gpu_e2e", ""), {})
         print(f"## {tag}\n")
         if single:
             print(f"All-resident `gpu_single`: lookup {fmt(single.get('lookup'))} ms, total {fmt(single.get('total'))} ms "
                   f"per batch (embedding stage only; total includes the id copy).\n")
-        print("| cache | hit rate | pool total ms | pool cpu_gather | pool h2d | pool lookup | pool H2D payload MB | "
-              "cold rows as raw MB | zc total ms | zc lookup ms | zc PCIe MB | zc GB/s | faster |")
-        print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:--|")
+        if e2e:
+            print(f"All-resident `gpu_e2e` (full model): total {fmt(e2e.get('total'))} ms = h2d {fmt(e2e.get('h2d'))} + "
+                  f"lookup {fmt(e2e.get('lookup'))} + dense_bot {fmt(e2e.get('dense_bot'))} + "
+                  f"interact_top {fmt(e2e.get('interact_top'))}.\n")
+        print("Totals below are end-to-end (embedding + dense stage).\n")
+        print("| cache | hit rate | pool total ms | pool cpu_gather | pool h2d | pool lookup | pool dense ms | "
+              "pool H2D payload MB | cold rows as raw MB | zc total ms | zc lookup ms | zc dense ms | zc PCIe MB | "
+              "zc GB/s | faster |")
+        print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:--|")
         for f in fracs:
             pool = res.get(("gpu_tier_pool", f"cache={f}"), {})
             zc = res.get(("gpu_tier_zerocopy", f"cache={f}"), {})
@@ -75,11 +89,12 @@ def main():
             if pt and zt:
                 faster = f"pool {zt / pt:.2f}x" if pt < zt else f"zero-copy {pt / zt:.2f}x"
             print(f"| {float(f) * 100:g}% | {hit[0] if hit else '-'} | {fmt(pt)} | {fmt(pool.get('cpu_gather'))} | "
-                  f"{fmt(pool.get('h2d'))} | {fmt(pool.get('lookup'))} | {pcie[0] if pcie else '-'} | "
-                  f"{pcie[1] if pcie else '-'} | {fmt(zt)} | {fmt(zc.get('lookup'))} | "
+                  f"{fmt(pool.get('h2d'))} | {fmt(pool.get('lookup'))} | {fmt(dense_ms(pool))} | "
+                  f"{pcie[0] if pcie else '-'} | {pcie[1] if pcie else '-'} | {fmt(zt)} | {fmt(zc.get('lookup'))} | "
+                  f"{fmt(dense_ms(zc))} | "
                   f"{zrate[0] if zrate else '-'} | {zrate[1] if zrate else '-'} | {faster} |")
         print()
-        print("Notes: times are medians per batch over 50 batches after 5 warm-up batches. `pool H2D payload MB` is what "
+        print("Notes: the pool dense column includes the bottom MLP, which overlaps with the CPU gather, so it is not additive with cpu_gather. Times are medians per batch over 50 batches after 5 warm-up batches. `pool H2D payload MB` is what "
               "is calculated from copy sizes (hot slots, offsets and one partial sum per bag); `cold rows as raw MB` is the "
               "logical cold-vector payload, excluding metadata and cache effects, not measured bus traffic. The hot list is ranked on the first half of the trace and "
               "the runs cycle through all batches, so the hit rate is slightly optimistic (see hot_profile output for the "

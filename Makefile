@@ -65,13 +65,13 @@ bin/gpu_single: src/gpu/gpu_single.cu $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
 	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_single.cu $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
 
-bin/gpu_tier_pool: src/gpu/gpu_tier_pool.cu src/cpu/cold_pool.cpp $(GPU_COMMON) $(COMMON) $(HEADERS)
+bin/gpu_tier_pool: src/gpu/gpu_tier_pool.cu src/cpu/cold_pool.cpp $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
-	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_tier_pool.cu src/cpu/cold_pool.cpp $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
+	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_tier_pool.cu src/cpu/cold_pool.cpp $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS)
 
-bin/gpu_tier_zerocopy: src/gpu/gpu_tier_zerocopy.cu $(GPU_COMMON) $(COMMON) $(HEADERS)
+bin/gpu_tier_zerocopy: src/gpu/gpu_tier_zerocopy.cu $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
-	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_tier_zerocopy.cu $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
+	$(NVCC) $(NVCCFLAGS) src/gpu/gpu_tier_zerocopy.cu $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS)
 
 bin/gpu_e2e: src/gpu/gpu_e2e.cu $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin

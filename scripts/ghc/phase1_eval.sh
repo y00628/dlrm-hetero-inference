@@ -82,6 +82,11 @@ chk() {
 # take_dumps <cwd prefix> <dest prefix>: move <prefix>_b{0,1}_pooled.bin out of the current directory
 take_dumps() { mv "$1_b0_pooled.bin" "$2_b0.bin" 2> /dev/null; mv "$1_b1_pooled.bin" "$2_b1.bin" 2> /dev/null; }
 
+# chk_ctr <label> <tag> <prefix>: compare the CTR dumps data/<prefix>_<tag>_b{0,1}_ctr.bin with the reference
+chk_ctr() {
+    for b in 0 1; do chk "$1 CTR == reference (batch $b)" "$OUT/corr/$2/refctr_b$b.bin" "data/$3_$2_b${b}_ctr.bin"; done
+}
+
 # make_hot <tag> <hotfile> <fractions as a space list>
 make_hot() {
     local frac_csv
@@ -91,7 +96,7 @@ make_hot() {
 
 echo "== build"
 if make > "$OUT/build.log" 2>&1; then echo "  make ok"; else echo "  make FAILED, see $OUT/build.log"; tail -15 "$OUT/build.log"; exit 1; fi
-for b in cpu_ref check hot_profile gpu_single gpu_tier_pool gpu_tier_zerocopy bench_pcie; do
+for b in cpu_ref check hot_profile gpu_single gpu_e2e gpu_tier_pool gpu_tier_zerocopy bench_pcie; do
     [ -x bin/$b ] || { echo "  missing bin/$b (is nvcc on the PATH?)"; exit 1; }
 done
 case "$CORR_CFGS $SWEEP_CFGS" in *meta*|*criteo*) [ "${PREPARE:-1}" = 1 ] && scripts/ghc/prepare_data.sh ;; esac
@@ -101,7 +106,7 @@ NCPU=$( (nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null) || echo 4)
 # ---------------------------------------------------------------- part 1
 if [ "$PART" = all ] || [ "$PART" = 1 ]; then
     echo
-    echo "== part 1: correctness vs the CPU reference (embedding stage, pooled dumps)"
+    echo "== part 1: correctness vs the CPU reference (pooled embeddings and final CTR)"
     for tag in $CORR_CFGS; do
         have_trace "$tag" || continue
         cfg=configs/$tag.cfg
@@ -113,7 +118,8 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
             bad "$tag: cpu_ref failed (see $d/ref.log)"; tail -4 "$d/ref.log" | sed 's/^/      /'; continue
         fi
         take_dumps ref "$d/ref"
-        rm -f ref_b*_ctr.bin   # only the pooled dumps are compared in this phase
+        mv ref_b0_ctr.bin "$d/refctr_b0.bin" 2> /dev/null; mv ref_b1_ctr.bin "$d/refctr_b1.bin" 2> /dev/null
+        rm -f ref_b*_ctr.bin
         [ -f "$d/ref_b0.bin" ] || { bad "$tag: no reference dumps"; continue; }
         make_hot "$tag" "$d/hot" "$CORR_FRACS"
 
@@ -126,12 +132,20 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
             bad "$tag: gpu_single failed (see $d/gs.log)"; tail -4 "$d/gs.log" | sed 's/^/      /'
         fi
 
+        rm -f data/gpu_e2e_${tag}_b*_ctr.bin
+        if ./bin/gpu_e2e "$cfg" "$d/e2e.csv" > "$d/e2e.log" 2>&1; then
+            chk_ctr "$tag: gpu_e2e" "$tag" gpu_e2e
+        else
+            bad "$tag: gpu_e2e failed (see $d/e2e.log)"; tail -4 "$d/e2e.log" | sed 's/^/      /'
+        fi
+
         for f in $CORR_FRACS; do
             rm -f tier_b*_pooled.bin zc_b*_pooled.bin
             if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tp.csv" > "$d/tp_$f.log" 2>&1; then
                 take_dumps tier "$d/tp_$f"
                 chk "$tag: gpu_tier_pool cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/tp_${f}_b0.bin"
                 chk "$tag: gpu_tier_pool cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/tp_${f}_b1.bin"
+                chk_ctr "$tag: gpu_tier_pool cache=$f" "$tag" gpu_tier_pool
             else
                 bad "$tag: gpu_tier_pool cache=$f failed (see $d/tp_$f.log)"; tail -4 "$d/tp_$f.log" | sed 's/^/      /'
             fi
@@ -139,6 +153,7 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
                 take_dumps zc "$d/zc_$f"
                 chk "$tag: gpu_tier_zerocopy cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/zc_${f}_b0.bin"
                 chk "$tag: gpu_tier_zerocopy cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/zc_${f}_b1.bin"
+                chk_ctr "$tag: gpu_tier_zerocopy cache=$f" "$tag" gpu_tier_zerocopy
                 [ -f "$d/tp_${f}_b0.bin" ] && chk "$tag: pool == zerocopy at cache=$f (batch 0)" "$d/tp_${f}_b0.bin" "$d/zc_${f}_b0.bin"
             else
                 bad "$tag: gpu_tier_zerocopy cache=$f failed (see $d/zc_$f.log)"; tail -4 "$d/zc_$f.log" | sed 's/^/      /'
@@ -179,6 +194,7 @@ if [ "$PART" = all ] || [ "$PART" = 2 ]; then
         make_hot "$tag" "$d/hot" "$SWEEP_FRACS"
         sed -n '/cache/,$p' "$OUT/hot_profile_$tag.txt" | head -12
         try "$d/gs.log" ./bin/gpu_single "$cfg" "$d/results.csv" || echo "  (gpu_single failed for $tag)"
+        try "$d/e2e.log" ./bin/gpu_e2e "$cfg" "$d/results.csv" || echo "  (gpu_e2e failed for $tag)"
         for f in $SWEEP_FRACS; do
             printf "   cache=%-5s pool: " "$f"
             if try "$d/pool_$f.log" ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/results.csv"; then
