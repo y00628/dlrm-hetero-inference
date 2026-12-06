@@ -1,0 +1,47 @@
+bench_gather on NVIDIA GeForce RTX 2080: table 2048 MB, 1048576 rows per launch (32768 bags of 32), 10 timed launches per cell
+zero-copy = table in mapped host memory; vram = table in GPU memory (reference)
+
+|   D | row B | pattern    | kernel | memory    | payload GB/s | Mrows/s | check |
+|----:|------:|:-----------|:-------|:----------|-------------:|--------:|:------|
+|  16 |    64 | sequential | pool   | zero-copy |        12.64 |   197.5 | ok    |
+|  16 |    64 | sequential | wide   | zero-copy |        11.62 |   181.5 | ok    |
+|  16 |    64 | sequential | pool   | vram      |       358.92 |  5608.1 | ok    |
+|  16 |    64 | sequential | wide   | vram      |       186.15 |  2908.7 | ok    |
+|  16 |    64 | random     | pool   | zero-copy |         3.85 |    60.1 | ok    |
+|  16 |    64 | random     | wide   | zero-copy |         3.27 |    51.2 | ok    |
+|  16 |    64 | random     | pool   | vram      |       141.65 |  2213.3 | ok    |
+|  16 |    64 | random     | wide   | vram      |       104.66 |  1635.3 | ok    |
+|  32 |   128 | sequential | pool   | zero-copy |        12.86 |   100.5 | ok    |
+|  32 |   128 | sequential | wide   | zero-copy |        12.91 |   100.8 | ok    |
+|  32 |   128 | sequential | pool   | vram      |       373.61 |  2918.9 | ok    |
+|  32 |   128 | sequential | wide   | vram      |       188.07 |  1469.3 | ok    |
+|  32 |   128 | random     | pool   | zero-copy |         7.61 |    59.5 | ok    |
+|  32 |   128 | random     | wide   | zero-copy |         6.25 |    48.9 | ok    |
+|  32 |   128 | random     | pool   | vram      |       272.32 |  2127.5 | ok    |
+|  32 |   128 | random     | wide   | vram      |       160.59 |  1254.6 | ok    |
+|  64 |   256 | sequential | pool   | zero-copy |        12.88 |    50.3 | ok    |
+|  64 |   256 | sequential | wide   | zero-copy |        12.85 |    50.2 | ok    |
+|  64 |   256 | sequential | pool   | vram      |       375.73 |  1467.7 | ok    |
+|  64 |   256 | sequential | wide   | vram      |       189.10 |   738.7 | ok    |
+|  64 |   256 | random     | pool   | zero-copy |         7.96 |    31.1 | ok    |
+|  64 |   256 | random     | wide   | zero-copy |        11.84 |    46.3 | ok    |
+|  64 |   256 | random     | pool   | vram      |       269.25 |  1051.7 | ok    |
+|  64 |   256 | random     | wide   | vram      |       188.69 |   737.1 | ok    |
+| 128 |   512 | sequential | pool   | zero-copy |        12.85 |    25.1 | ok    |
+| 128 |   512 | sequential | wide   | zero-copy |        12.86 |    25.1 | ok    |
+| 128 |   512 | sequential | pool   | vram      |       371.60 |   725.8 | ok    |
+| 128 |   512 | sequential | wide   | vram      |       190.15 |   371.4 | ok    |
+| 128 |   512 | random     | pool   | zero-copy |         8.14 |    15.9 | ok    |
+| 128 |   512 | random     | wide   | zero-copy |        12.85 |    25.1 | ok    |
+| 128 |   512 | random     | pool   | vram      |       266.23 |   520.0 | ok    |
+| 128 |   512 | random     | wide   | vram      |       188.15 |   367.5 | ok    |
+| 256 |  1024 | sequential | pool   | zero-copy |        12.87 |    12.6 | ok    |
+| 256 |  1024 | sequential | wide   | zero-copy |        12.85 |    12.6 | ok    |
+| 256 |  1024 | sequential | pool   | vram      |       277.59 |   271.1 | ok    |
+| 256 |  1024 | sequential | wide   | vram      |       179.66 |   175.5 | ok    |
+| 256 |  1024 | random     | pool   | zero-copy |         8.22 |     8.0 | ok    |
+| 256 |  1024 | random     | wide   | zero-copy |        12.86 |    12.6 | ok    |
+| 256 |  1024 | random     | pool   | vram      |       262.73 |   256.6 | ok    |
+| 256 |  1024 | random     | wide   | vram      |       177.66 |   173.5 | ok    |
+
+Reference: bench_pcie streams about 12.8 GB/s over PCIe (zero-copy) and 394 GB/s from GPU memory.
