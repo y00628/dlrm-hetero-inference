@@ -1,76 +1,47 @@
-# What is done (Yosen), as of Nov 22 night
+# Where the project stands (Yosen), as of Dec 6
 
-Branch `yosen/phase1`. `[verified]` means run and checked; `[written]` means the code exists but has not been run where it matters.
+`origin/main` is at 555f4ab. `[verified]` means run and checked on GHC (`ghc39`); `[written]` means the code exists but has not been run where it matters. See CHECKLIST.md for owners and the schedule.
 
-## Phase 0
+## What exists
 
-- **CPU reference** `src/ref/cpu_ref.cpp` [verified]. Multithreaded OpenMP + AVX2. Matches an independent NumPy model on `tiny`. On `ghc39`, `scripts/ghc/verify.sh` passes 12/12: 0 warnings, 1 thread == 8 threads (1e-4), repeat runs bit-identical, checker rejects NaN and truncated files, `trace_info` OK on tiny, small, meta and criteo.
-- **Data converters** [verified on real data]
-  - `tools/convert_criteo.py`: text or Hugging Face `.parquet`. Criteo 1TB click-logs slice: 26 tables, L=1.
-  - `tools/convert_meta.py`: real `fbgemm_t856_bs65536_0.pt`. Table-major layout confirmed, float32 indices exact, empty table skipped. 8 tables, 63 MB trace.
-  - `tools/convert_mlperf.py` [written]: tested on synthetic files only. Skipped for now (the real set is ~163 GB).
-  - `tools/trace_writer.py`: shared writer.
-- **Machine facts** (`ghc39`): i7-9700, 8 cores, no hyperthreading, L3 12 MB, 15 GB RAM, one NUMA node; RTX 2080 8 GB (`sm_75`), driver 550.67, `nvcc` 11.7. PSC access is granted, with no nodes reserved. It is not needed until Phase 2.
+- **Model** [verified]: CPU reference (`src/ref/cpu_ref.cpp`), all-resident GPU (`gpu_single`, `gpu_e2e` with a cuBLAS dense stage and dot interaction), and two tiered paths with the full model: `gpu_tier_pool` (CPU pools cold rows, GPU adds hot rows) and `gpu_tier_zerocopy` (GPU reads cold rows from mapped host memory). `gpu_tier_pool --overlap` pipelines batches.
+- **Hot-row cache** [verified]: `bin/hot_profile` ranks rows on the first half of the trace, and timing uses the second half (hold-out), so hit rates are not inflated.
+- **Microbenchmarks** [verified]: `bench_pcie` (link) and `bench_gather` (random-row gather, two kernels).
+- **Data**: synthetic Zipf traces (`tiny`, `small`, `medium_fit`), the real Meta trace (`meta`), the Criteo click-log slice (CPU baseline only). `medium` (10 GB) does not run on GHC (16 GiB address-space limit); `medium_fit` (6.66 GB) is the largest config that does. `configs/large.cfg` (49.9 GB) is for Delta.
+- **Scripts**: `scripts/ghc/` [verified], `scripts/ncsa/` [written, never run on Delta].
 
-## CPU baseline [verified, 8 threads, B=2048]
+## Correctness [verified]
 
-| config | 1 thread | 8 threads | speedup | samples/s at 8 |
-|---|---|---|---|---|
-| small | 103.2 ms | 17.8 ms | 5.80x | 115k |
-| meta | 97.3 ms | 17.2 ms | 5.66x | 119k |
-| criteo | 116.0 ms | 19.9 ms | 5.83x | 103k |
+- Tiered paths and `gpu_e2e` match `cpu_ref` on pooled embeddings and CTR: 92 passed on `tiny` + `small`, 12 of 12 on `medium_fit`.
+- `--overlap` output is identical to serial (tolerance 0) on every batch.
+- The zero-copy chunked cache upload was added after the 92-check run; `medium_fit` passed with it, `tiny` and `small` have not been rerun since.
 
-- Dense stages are about 70% of CPU time on `small` (dense_bot 33%, interact_top 36%, lookup 31%).
-- Lookup time vs pooling L = 1/4/16/64: 0.49 / 1.11 / 3.14 / 10.09 ms.
-- Skew: alpha 0 and 0.5 lookup 7.9 ms, alpha 1.0 5.6 ms.
-- The sweeps are single runs without error bars.
+## Key results (median ms per batch, B=2048, hold-out batches, one run unless noted)
 
-## Phase 1
+- **All on the GPU** (`gpu_e2e`): `small` 0.95 ms, `medium_fit` 2.38 ms. CPU on 8 threads: `small` 17.8 ms (5.8x over 1 thread).
+- **`small`**, pool / pool overlap / zero-copy: 0% cache 6.79 / 6.42 / 15.65; 10% 4.29 / 3.62 / 5.90; 25% 3.86 / 3.17 / 4.49. Zero-copy overtakes serial pool near 50% cache.
+- **`medium_fit`** (three runs, spread under 2%): 10% 15.8 / 13.7 / 17.4; 25% 14.4 / 12.2 / 13.1; 35% 13.6 / 11.4 / 10.8. Zero-copy overtakes serial pool at 25%, and pool overlap stays within about 5% of it at 35% (11.4 vs 10.8 ms).
+- **Parameter sweeps** (`small`, cache 5/25/50%, one run each): the crossover is mostly set by the hit rate, roughly 0.75-0.9. Skew moves it most (alpha 0 and 0.5: pool wins everywhere; alpha 1.2: zero-copy wins from 5% cache). Fewer lookups per sample (small pooling factor) cross earlier. Batch size and MLP width barely move it. Pool overlap is flat in MLP width up to 1024 because the dense stage hides behind the CPU gather.
+- **PCIe and gathers** (`ghc39`, Gen3 x16): pinned H2D 12.8, zero-copy stream 12.8, VRAM 394 GB/s. Random 256 B rows: production kernel 7.96 GB/s, wide float4 gather 11.84 GB/s. For rows of 64-128 B both kernels stall near 50-60 million rows/s. In the sweeps the effective zero-copy rate is lower still (4.5-5 GB/s), because that kernel also serves cache hits and waits on stragglers in each bag.
+- **Tiering is never faster than all-resident** (for example 3.2 ms vs 0.96 ms on `small` at 25% cache). Its value is running tables that do not fit.
 
-- **Hot-row profiler** `src/tools/hot_profile.cpp` -> `bin/hot_profile` [verified on Mac]. Ranks rows by lookup count, writes the hot file that `gpu_tier_pool` reads, and prints hit rate per cache size (in-sample and hold-out). Hot file and hit rates match an independent NumPy computation exactly. On a Zipf `small` trace: 1% cache -> 68% hit; 50% cache -> 92% hold-out.
-- **`gpu_tier_zerocopy`** `src/gpu/gpu_tier_zerocopy.cu` [compiled and checked on `tiny` on GHC]. Hot rows are cached on the GPU and the whole table sits in mapped host memory. One kernel pools every bag, and the CPU does no per-batch work. On `tiny` the output is bit-identical to the CPU reference (max error 0). Not yet checked at `small` scale.
-- **PCIe microbenchmark** (`bench_pcie`, run by Louis on `ghc34`): VRAM 394 GB/s, pageable H2D 10.4, pinned H2D 12.9, zero-copy streaming read 12.86 GB/s. r = 30.5x. A streaming rate is an upper bound for random row gathers.
-- **Scripts** (`scripts/ghc/`)
-  - `env.sh`, `prepare_data.sh`: rebuild the venv, folders and real-data traces after a `/tmp` wipe [verified].
-  - `verify.sh`, `experiments.sh`, `summarize.py`: CPU checks and baseline [verified].
-  - `phase1_eval.sh`, `phase1_summary.py` [written, not run]: correctness of `gpu_single`, `gpu_tier_pool` and `gpu_tier_zerocopy` against `cpu_ref`, then the pool vs zero-copy sweep and a summary table.
+## Caveats
 
-## Results from `phase1_eval.sh` (ghc39, Nov 23; two full runs agree)
-
-- **Correctness: 51 passed, 0 failed.** `gpu_single`, `gpu_tier_pool` and `gpu_tier_zerocopy` match `cpu_ref` on tiny, small and meta at cache 0, 0.25 and 1.0, and pool == zero-copy.
-- **PCIe link:** Gen3 x16 under load (idles at Gen1). bench: VRAM 394, pageable 10.2, pinned 12.8, zero-copy stream 12.8 GB/s.
-- **Pool vs zero-copy (median ms per batch, `small`, B=2048, 8 threads):**
-
-| cache | hit rate | pool | zero-copy | PCIe MB pool / raw cold |
-|---:|---:|---:|---:|---:|
-| 0% | 0.00 | 6.5 | 15.3 | 4.3 / 134 |
-| 1% | 0.68 | 5.0 | 8.9 | 5.7 / 43 |
-| 10% | 0.84 | 4.0 | 4.6-5.4 | 6.0 / 21 |
-| 50% | 0.96 | 3.1 | 2.2-2.5 | 6.3 / 5.5 |
-| 100% | 1.00 | 2.4 | 0.74 | 6.4 / 0 |
-
-  `meta` is the same shape; pool wins until 100% cache.
-- **Reading:** CPU partial pooling cuts PCIe traffic 31x at an empty cache (4.3 vs 134 MB), and the CPU gathers at about 22 GB/s, faster than PCIe. Zero-copy only wins once the hit rate is above about 95%. Random 256 B zero-copy reads reach 4-9 GB/s on `small`, below the 12.8 GB/s streaming ceiling. Zero-copy timings vary about +-15% between runs; pool timings vary under 3%.
-- Against the CPU-only lookup (5.5 ms on `small`), tiering helps once the cache reaches about 25%: 3.6 ms at 25%, 3.1 ms at 50%, 0.49 ms all-resident.
-- Real Meta data has far lower hit rates than synthetic Zipf: 1% cache gives 0.40 on meta vs 0.68 on small.
-- The zero-copy GB/s on meta (up to 13.3) exceeds the PCIe stream limit, so it is inflated by L2 hits on repeated rows. Do not quote it as PCIe throughput.
-
-## Not verified yet
-
-- A dedicated random-row gather microbenchmark (Louis's item).
-- Zero-copy variance: only two runs per point.
+- `medium_fit` fits on the 8 GB GPU, so oversubscription is emulated by capping the cache. A real oversubscribed result needs Delta.
+- Single runs everywhere except the three `medium_fit` repeats; zero-copy varies about +-15% on some points. Overlap numbers are throughput, not single-batch latency.
+- The hit rate differs with batch size at the same cache fraction (a bigger trace ranks the hot list better), so the batch-size sweep mixes two effects.
+- Skew points cover hit rates of 0.05-0.97; the other three sweeps reach only 0.75-0.94, so the crossover figure is dense near the line and sparse elsewhere.
 
 ## Not done
 
-- Dense stage (cuBLAS MLPs and dot interaction), so no end-to-end CTR.
-- Milestone report page in `docs/` (due Nov 23, 11:59 PM, tonight).
-- Random-row gather microbenchmark (Louis's item).
-- NVIDIA DLRM baseline.
-- Real-file MLPerf conversion.
-- Louis's remaining items: the `include/` interfaces for the dense and exchange stages, the CSV `bytes` column, and the NCCL Makefile target.
+- Wide-load (several rows in flight) zero-copy kernel in the real pipeline; pipelined zero-copy.
+- `meta` with `--overlap` and repeats; the full Meta file with `--keep-ids`; parameter sweeps with repeats and on larger configs.
+- First Delta job, then `bench_pcie`, `bench_gather`, `medium_fit` and `configs/large.cfg` on Delta. Partition, module, account and scratch names in `scripts/ncsa/` are unverified.
+- Multi-GPU: NCCL sharding is Louis's, in progress; correctness checks and Delta validation wait on it.
+- NVIDIA DLRM baseline; real-file MLPerf conversion; the CSV `bytes` column and exchange-layer interface.
+- Final reruns on the frozen kernel, then the report (Dec 10) and poster (Dec 11).
 
 ## Git state
 
-- Uncommitted: `Makefile` (two new targets), `src/tools/hot_profile.cpp`, `src/gpu/gpu_tier_zerocopy.cu`, `scripts/ghc/phase1_eval.sh`, `scripts/ghc/phase1_summary.py`.
-- Local only, not for pushing: `CHECKLIST.md`, `STATUS.md`.
-- Stash `stash@{0}` (on the old phase-0 branch): the `results/cpu_baseline` copy in `experiments.sh` and the `WORK` fix in `prepare_data.sh`. Not re-applied yet.
+- Everything above is on `main` (PRs #12-#18). Branch `yosen/status-update` holds this file and CHECKLIST.md, uncommitted.
+- Old stashes remain in the local repo (`yosen/cublas` pre-pull edits, an old phase-0 branch); safe to drop once checked.
