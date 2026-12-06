@@ -1,6 +1,6 @@
 # GHC (RTX 2080): make
 # PSC (V100):     make ARCH=sm_70
-# NCCL engine: make bin/mgpu_table_nccl ARCH=sm_70 [NCCL_HOME=<dir with include/ and lib/>]
+# NCCL engine: make bin/mgpu_table_nccl bin/bench_alltoall ARCH=sm_70 [NCCL_HOME=<dir with include/ and lib/>]
 
 CXX ?= g++
 NVCC ?= nvcc
@@ -102,6 +102,10 @@ bin/mgpu_table_emul: $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
 bin/mgpu_table_nccl: $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
 	$(NVCC) $(NVCCFLAGS) $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS) -lpthread $(NCCL)
+
+bin/bench_alltoall: src/tools/bench_alltoall.cu src/multigpu/shard.cpp src/multigpu/exchange.cu $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) src/tools/bench_alltoall.cu src/multigpu/shard.cpp src/multigpu/exchange.cu -o $@ $(NVLIBS) -lpthread $(NCCL)
 
 clean:
 	rm -rf bin
