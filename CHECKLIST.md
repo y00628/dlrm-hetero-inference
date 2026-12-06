@@ -1,72 +1,105 @@
 # Project checklist
 
-Last updated: Nov 22. `origin/main` is at 0a4967e (PR #4 merged: converters, edited meta config, scripts). Owners follow PLAN.md.
+Last updated: Dec 6. `origin/main` is at 555f4ab (PR #18: NCSA Delta scripts). Owners follow the revised schedule (below), not the old PLAN.md.
 `[x]` done, `[~]` partly done or untested, `[ ]` not started, `[?]` status unknown, confirm with Louis.
 
 ## Deadlines
-- Milestone report: **Nov 23, 11:59 PM**
-- Final report: Dec 10, 11:59 PM. Poster: Dec 11.
+- Final report: **Dec 10, 11:59 PM**. Poster session: **Dec 11**. (The Nov 23 milestone report is past.)
+- The cluster changed from PSC to **NCSA Delta** (x86 nodes, A100 / A40 / H200). Delta names in `scripts/ncsa/` (partitions, modules, account, scratch path) are unverified guesses.
+
+## Revised schedule (owners)
+- Nov 24-26: cuBLAS dense stage and end-to-end CTR check (Yosen); table-wise sharding with NCCL all-to-all on 2 GPUs (Louis); random-row zero-copy microbenchmark (Yosen)
+- Nov 27-29: median-vs-mean gap, 35% and 75% sweep points (Yosen); first 2-GPU table-wise run (Louis); NVIDIA DLRM baseline (Louis)
+- Nov 30-Dec 2: multi-GPU correctness checks and Slurm scripts, validate sharding and all-to-all on two GPUs (Yosen); 4-GPU run, measure r (Louis)
+- Dec 3-6: CUDA stream overlap vs serialized (Yosen); throughput at 1, 2, 4 (8) GPUs (Louis); vary pooling factor, skew, batch size, MLP width (Yosen); row-wise sharding if the core is done (Louis)
+- Dec 7-10: rerun key benchmarks, scaling plots, per-stage charts (both); final report Dec 10
+- Dec 11: poster
 
 ## Phase 0: setup and interfaces
 Louis
 - [x] Config parsing, hash-based init (`init.h`), timer, results CSV writer, checker
 - [x] Zipf trace generator (`tools/gen_trace.py`)
-- [~] Makefile: `ARCH` flag done; no `mgpu` NCCL target yet
-- [ ] Interfaces in `include/`: embedding stage, dense stage, exchange layer
-- [ ] CSV `bytes` column (PLAN.md wants it; `timing.h` does not write it)
+- [~] Makefile: `ARCH` flag done; no `mgpu` NCCL target yet (Louis is working on NCCL)
+- [~] Interfaces in `include/`: `embedding.h` and `dense.h` exist (dense written by Yosen); no exchange-layer interface yet
+- [?] CSV `bytes` column (PLAN.md wanted it; `timing.h` does not write it; only `mean_ms` was added)
 
 Yosen
-- [x] Serial/multithreaded CPU reference `src/ref/cpu_ref.cpp` (matched NumPy model on `tiny`, scalar build on macOS)
-- [x] CPU reference with real flags (OpenMP + AVX2) on GHC: `scripts/ghc/verify.sh` passed 12/12 on `ghc39` (Nov 22): 0 warnings, 1 vs 8 threads agree, repeat run bit-identical, `trace_info` OK on tiny/small/meta/criteo. Optional: compare against Mac scalar dumps (`MAC_DUMPS`).
-- [x] Data converters (merged, PR #4) `tools/convert_criteo.py` (text or `.parquet`), `tools/convert_meta.py`, `tools/convert_mlperf.py`, shared `tools/trace_writer.py`
-- [x] Criteo: Kaggle files are gone and the official link is dead (host no longer resolves). Substitute: Hugging Face `criteo/CriteoClickLogs` (1TB click logs, same layout, CC BY-NC-SA 4.0). Converted one real 48 MB part file on GHC (Nov 22): 26 tables, L=1, 32 MB trace, `trace_info` OK. Say "Criteo 1TB click logs (slice)" in the report, not "Kaggle".
-- [x] Meta converter run on real `fbgemm_t856_bs65536_0.pt` (Nov 22): table-major layout confirmed, float32 indices exact (max 12.5M < 2^24), empty table 1 skipped. 8 tables, 63 MB trace; `trace_info` OK on GHC. Converter now also stops on non-integer indices.
-- [~] `convert_mlperf.py` written, tested on synthetic npz only (format notes below). Skipped for the milestone: the preprocessed set is ~163 GB and the downloader has no file selection.
-- [ ] Run `convert_mlperf.py` on the real `_debug` or `_sample` files; confirm dtypes, dense range, and that npz members are uncompressed
-- [ ] NVIDIA DLRM baseline: environment and first run (fallback: `facebookresearch/dlrm` after ~2 days)
+- [x] CPU reference `src/ref/cpu_ref.cpp` (OpenMP + AVX2), `scripts/ghc/verify.sh` 12/12 on `ghc39`
+- [x] Data converters: Criteo (1TB click logs slice), Meta (`fbgemm_t856_bs65536_0.pt`, 8 tables), `--keep-ids` option in `convert_meta.py` (merged, not yet run on the full Meta file)
+- [~] `convert_mlperf.py` written, tested on synthetic npz only; skipped (the real set is ~163 GB)
+- [ ] NVIDIA DLRM baseline: environment and first run (listed under Louis in the revised schedule; fallback `facebookresearch/dlrm`)
 
 Both
-- [x] PSC GPU access granted; no nodes reserved. Not needed until Phase 2 (multi-GPU), so skip for the milestone.
-- [x] Machine facts, GHC `ghc39` (Nov 22): i7-9700 8 cores (no HT), L2 256 KB/core, L3 12 MB, 15 GB RAM, 1 NUMA node; RTX 2080 8 GB (`sm_75`), driver 550.67, `nvcc` 11.7; `ulimit -l` ~1.9 GiB (check it does not cap pinned memory). Still missing: PCIe gen/width (`nvidia-smi --query-gpu=pcie.link.gen.current,pcie.link.width.current --format=csv`). PSC facts later, with Phase 2.
+- [?] NCSA Delta allocation: account string, allowed partitions and GPU types, and whether the allocation is active
+- [x] Machine facts, GHC `ghc39`: i7-9700 8 cores (no HT), 15 GB RAM, RTX 2080 8 GB (`sm_75`), PCIe Gen3 x16 under load, `nvcc` 11.7, `ulimit -v` 16 GiB (address space, binding for large configs), `ulimit -l` ~1.9 GiB
+- [ ] Delta machine facts: GPU memory, PCIe generation, host RAM, `ulimit -v` and `-l`, CUDA module
 
-Gate: both machines build; one Kaggle and one Meta trace load; serial reference produces dumps. Status: met on GHC (Nov 22). Only Louis's interfaces in `include/` are open.
+Gate: both machines build; traces load; serial reference produces dumps. Met on GHC. Delta build not yet tried.
 
-## Phase 1: single GPU + CPU tier (milestone content)
+## Phase 1: single GPU + CPU tier (done)
 Louis
-- [x] GPU embedding lookup + pooling kernel (`gpu_single`): matches reference on tiny/small/meta (Nov 23, GHC); all-resident lookup 0.30 ms (small), 0.32 ms (meta)
-- [x] Tiered path `gpu_tier_pool` matches reference at cache 0 / 0.25 / 1.0 on tiny/small/meta (Nov 23, GHC)
-- [~] PCIe microbenchmark `bin/bench_pcie` run by Louis on ghc34 (RTX 2080, 256 MB): VRAM 394 GB/s, pageable H2D 10.4, pinned H2D 12.9, zero-copy kernel read 12.86 GB/s (sequential stream, an upper bound for random row gathers); r = 30.5x. Still missing: a random-row gather benchmark, and a run on ghc39
-- [~] Cold-row throughput: the `phase1_eval.sh` sweep gives effective zero-copy rates (small 4-9 GB/s on random rows vs 12.8 GB/s streaming); a dedicated random-gather microbenchmark is still missing
+- [x] GPU embedding lookup + pooling kernel (`gpu_single`), tiered path `gpu_tier_pool`
+- [x] PCIe microbenchmark `bench_pcie` (also run on `ghc39`: pinned 12.8, zero-copy stream 12.8, VRAM 394 GB/s)
 
 Yosen
-- [ ] Dense stage: cuBLAS bottom/top MLP and dot interaction behind the dense-stage interface
-- [x] Tiered path `gpu_tier_zerocopy` (matches reference, 51/51 checks with the other paths) and hot-row profiler `bin/hot_profile`
-- [x] Hot-list hit rates per cache size (hold-out): small 1%/10%/50% = 0.68/0.82/0.92; meta 1%/10%/50% = 0.40/0.59/0.73
-- [x] CPU baseline numbers (GHC, Nov 22, 8 threads, B=2048): `small` 103.2 ms (1 thread) -> 17.8 ms (8), 5.80x, 115k samples/s; `meta` 5.66x, `criteo` 5.83x. Dense stages are ~70% of CPU time on `small`; lookup 31%. Pooling L=1/4/16/64: lookup 0.49/1.11/3.14/10.09 ms. Skew: alpha 0 and 0.5 lookup 7.9 ms, alpha 1.0 5.6 ms. Sweeps are single runs. Full table: `results/cpu_baseline/summary.txt` (copy it into the repo).
+- [x] Dense stage: cuBLAS bottom/top MLP and dot interaction (`include/dense.h`, `src/gpu/dense.cu`); end-to-end all-resident `gpu_e2e` (0.95 ms on `small` vs 17.8 ms CPU on 8 threads)
+- [x] `gpu_tier_zerocopy`, hot-row profiler `bin/hot_profile` with hold-out hit rates
+- [x] Dense stage in both tiered paths; end-to-end CTR matches `cpu_ref` (tiny, small, medium_fit)
+- [x] Hold-out timing (hot list ranked on the first half, timed on the second), `mean_ms` column, 35% and 75% sweep points
+- [x] CPU baseline numbers (`results/cpu_baseline/summary.txt`)
+- [x] Random-row gather microbenchmark `bin/bench_gather`: random 256 B rows reach 7.96 GB/s with the production kernel and 11.84 GB/s with a wide float4 gather, against 12.9 GB/s streaming (`results/gpu_e2e/bench_gather.txt`)
 
 Both
-- [x] `gpu_single` and both tiered paths match the reference on the embedding stage (pooled dumps): 51 passed, 0 failed on GHC, Nov 23 (`scripts/ghc/phase1_eval.sh`)
-- [ ] End-to-end CTR matches once the dense stage is in
-- [ ] Milestone report page in `docs/` (the site links it but it does not exist): progress, first numbers, what is late, revised schedule
+- [x] Correctness of all paths against the reference, pooled embeddings and CTR: 92 passed on tiny + small (`scripts/ghc/phase1_eval.sh`), `medium_fit` 12 of 12
+- [x] Milestone report page (past)
 
-Gate: embedding stage matches reference (met); first pool vs zero-copy numbers (met, `results/gpu/`: pool wins at low and mid cache sizes, zero-copy only at high hit rates).
+Gate: met.
 
-## Later phases (not started)
-- Phase 2 (Nov 23-29): table-wise sharding with NCCL (Louis); all-to-all benchmark, multi-GPU correctness checks, Slurm scripts, NVIDIA baseline on PSC (Yosen)
-- Phase 3 (Nov 30-Dec 6): two-stream overlap, NUMA binding (Louis); overlap analysis, row-wise sharding, sweeps and plots (Yosen)
-- Phase 4 (Dec 7-11): reruns, plots, report, poster
+## Phase 2: multi-GPU
+- [~] Table-wise sharding with NCCL all-to-all (Louis, in progress; nothing on the remote yet)
+- [ ] 2-GPU run, 4-GPU run, r = GPU gather vs all-to-all bandwidth (Louis)
+- [ ] Multi-GPU correctness checks vs `cpu_ref` (Yosen; blocked on Louis's code; `scripts/ncsa/mgpu_check.sbatch` is ready, never run)
+- [ ] First Delta job: `scripts/ncsa/phase1.sbatch` (never run; names unverified)
+- [ ] NVIDIA DLRM baseline on Delta
 
-## Scripts (`scripts/ghc/`, merged to main in PR #4)
-- [x] `verify.sh`: build, `trace_info`, 1 vs N threads, repeat run, checker negative tests, optional `MAC_DUMPS` cross-build compare; prints PASS/FAIL, exit code 1 on any failure. Passed 12/12 locally.
-- [x] `experiments.sh` + `summarize.py`: thread scaling, pooling sweep (L = 1,4,16,64), skew sweep (alpha = 0,0.5,1.0); one CSV per run in `$WORK/results`, summary table at the end. Tested locally on tiny/meta.
-- [x] `verify.sh` run on GHC, 12/12. [x] `experiments.sh` run on GHC (Nov 22). Keep `summary.txt` and `machine.txt` in `results/cpu_baseline/` for the report. Mac timings are scalar and single-thread; do not use them.
-- `env.sh` (shared setup: venv, work dirs, dangling `data/` symlink) and `prepare_data.sh` (downloads Criteo, converts Criteo and Meta, installs torch) rebuild everything after a `/tmp` wipe. The only manual step is copying the Meta `.gz` from the Mac with `scp`.
-- Known limit: the results CSV records only the first table's pooling factor in the `L` column.
+## Phase 3: overlap, sweeps, sharding
+Yosen
+- [x] Pool `--overlap` (double-buffered pinned staging, single stream): about 5% lower time per batch at an empty cache and about 20% at 25-50% cache on `small`; race test on every batch, tolerance 0 (92 passed)
+- [x] Cache-size sweeps: `small`, `meta`, `medium_fit` (`results/gpu_e2e/sweep_*.csv`); `medium_fit` (26 tables x 1M rows, 6.66 GB) emulates oversubscription; three runs at 10/25/35% (`results/gpu_e2e/runs/`)
+- [x] Parameter sweeps on `small` at cache 5/25/50% (skew, pooling factor, batch size, MLP width; `results/gpu_e2e/params/`)
+- [x] Plots with error bars and the overlap line; crossover vs hit rate (`tools/plot_results.py`, `tools/plot_params.py`, `results/plots/`)
+- [ ] Parameter sweeps with 3 repeats, and on `medium_fit` / `meta`
+- [ ] `meta` with `--overlap` and 3 repeats (needs the raw `.pt.gz` copied back to ghc39)
+- [ ] Wide-load (several rows in flight) zero-copy kernel in `gpu_tier_zerocopy`, then rerun the sweeps
+- [ ] Pipelined zero-copy (optional)
+- [ ] Real oversubscribed run on Delta with `configs/large.cfg` (49.9 GB, larger than one A100)
+- [ ] `bench_pcie` and `bench_gather` on Delta
+
+Louis
+- [?] Two-stream overlap, NUMA binding
+- [?] Throughput at 1, 2, 4 (8) GPUs; row-wise sharding (optional)
+
+## Phase 4: final (Dec 7-11)
+- [ ] Rerun key benchmarks with the final kernel; freeze all CSVs
+- [ ] Regenerate figures and tables from the final CSVs
+- [ ] Final report (Dec 10), poster (Dec 11)
+
+## Scripts
+- `scripts/ghc/` (GHC): `env.sh` (venv, `data/` symlink, `trace_ok`), `prepare_data.sh`, `verify.sh`, `experiments.sh` + `summarize.py` (CPU baseline), `phase1_eval.sh` + `phase1_summary.py` (correctness and cache-size sweep), `param_sweep.sh` + `param_summary.py` (parameter sweeps). `phase1_eval.sh` takes `SWEEP_CFGS`, `SWEEP_FRACS`, `REPO_OUT`, `PART`; it writes to `$WORK/phase1` and copies the summary into `REPO_OUT` (default `results/gpu`).
+- `scripts/ncsa/` (Delta, never run): `env.sh`, `phase1.sbatch`, `mgpu_check.sbatch`.
+- Known limits: the results CSV records only the first table's pooling factor in the `L` column. Never run `gen_trace.py` on `meta` or `criteo` (it overwrites the real trace with a synthetic one).
 
 ## Notes
+- GHC has a 16 GiB address-space limit (`ulimit -v`). CUDA, cuBLAS and GPU allocations count against it, which is why `medium` (10 GB) does not run on GHC and `medium_fit` is sized as it is.
 - Tiny CTR values only span 0.44-0.55 (small random weights), so the CTR check is weak. Always compare the `pooled` dumps too.
-- `config.cpp` aliasing bug (`assign(n, v[0])`) is fixed on `main`.
 - Trace layout, output dump names and the 1e-4 tolerance are fixed in README.md; do not change them without telling the other person.
+- Every GPU number is a single run except the three `medium_fit` repeats. Zero-copy varies about +-15% between runs on some points.
+
+## To ask Louis
+- Status of the 2-GPU table-wise sharding: is anything pushed, and by when is a correctness run possible?
+- Which of 4-GPU run, r, NVIDIA baseline and row-wise sharding will be done by Dec 8?
+- Is the exchange-layer interface in `include/` agreed, and does it build on `src/gpu/embedding.cu`?
+- The cluster is now NCSA Delta: does he have the allocation and a working login?
 
 ## MLPerf DLRM v2 multi-hot Criteo: format notes
 Researched Nov 21 from the mlcommons inference and training repos. Not checked against real files. The training repo path is
@@ -86,9 +119,3 @@ Researched Nov 21 from the mlcommons inference and training repos. Not checked a
 - **Access:** raw Criteo 1TB is behind a CC BY-NC-SA terms acceptance at ailab.criteo.com (a person has to accept it). Preprocessed inference set via
   `mlc-r2-downloader` from `https://inference.mlcommons-storage.org/metadata/dlrm-v2-preprocessed-dataset.uri`; total size not found.
   Sources disagree on size (343 GB, ~100 GB, 3.8-4 TB), so check the file list before downloading.
-
-## To ask Louis tomorrow
-- Who owns the GPU lookup kernel and has any phase-1 code been written (nothing is on the remote)?
-- Interfaces in `include/`: who writes them, and are the dense-stage signatures agreed?
-- PSC access status.
-- Who writes which part of the milestone report?
