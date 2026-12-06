@@ -19,7 +19,7 @@ data/           generated traces (not committed)
 ## Build and run
 
 ```
-make                                          # GHC; use "make ARCH=sm_70" on PSC
+make                                          # GHC; use "make ARCH=sm_80" on NCSA Delta (A100)
 python3 tools/gen_trace.py configs/tiny.cfg
 ./bin/trace_info configs/tiny.cfg             # prints OK if the trace matches the config
 ./bin/gpu_single configs/tiny.cfg            # all tables on the GPU
