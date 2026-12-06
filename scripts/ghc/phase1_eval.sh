@@ -149,6 +149,15 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
             else
                 bad "$tag: gpu_tier_pool cache=$f failed (see $d/tp_$f.log)"; tail -4 "$d/tp_$f.log" | sed 's/^/      /'
             fi
+            rm -f tierov_b*_pooled.bin
+            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tpo.csv" --overlap > "$d/tpo_$f.log" 2>&1; then
+                take_dumps tierov "$d/tpo_$f"
+                chk "$tag: gpu_tier_pool --overlap cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/tpo_${f}_b0.bin"
+                chk "$tag: gpu_tier_pool --overlap cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/tpo_${f}_b1.bin"
+                chk_ctr "$tag: gpu_tier_pool --overlap cache=$f" "$tag" gpu_tier_pool_overlap
+            else
+                bad "$tag: gpu_tier_pool --overlap cache=$f failed (see $d/tpo_$f.log)"; tail -4 "$d/tpo_$f.log" | sed 's/^/      /'
+            fi
             if ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/zc.csv" > "$d/zc_$f.log" 2>&1; then
                 take_dumps zc "$d/zc_$f"
                 chk "$tag: gpu_tier_zerocopy cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/zc_${f}_b0.bin"
@@ -160,7 +169,7 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
             fi
         done
     done
-    rm -f ref_b*.bin gpu_b*_pooled.bin tier_b*_pooled.bin zc_b*_pooled.bin
+    rm -f ref_b*.bin gpu_b*_pooled.bin tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin
     echo
     echo "correctness: $pass passed, $fail failed"
 fi
@@ -203,9 +212,11 @@ if [ "$PART" = all ] || [ "$PART" = 2 ]; then
                 printf "%s  " "$(grep -o 'hit rate [0-9.]*' "$d/pool_$f.log")"
             fi
             printf "  zerocopy: "
-            try "$d/zc_$f.log" ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" && echo ok
+            try "$d/zc_$f.log" ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" && printf "ok  "
+            printf "  pool overlap: "
+            try "$d/poolov_$f.log" ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/results.csv" --overlap && echo ok
         done
-        rm -f tier_b*_pooled.bin zc_b*_pooled.bin gpu_b*_pooled.bin
+        rm -f tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin gpu_b*_pooled.bin
     done
 
     echo
