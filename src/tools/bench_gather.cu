@@ -8,9 +8,12 @@
 //   bag_size   rows per bag for the pooling kernel (default 32, the 'small' config)
 //
 // For each row width D (floats) and each index pattern (sequential, uniform random) it times:
-//   pool      the production kernel (launch_pool): one warp per bag, one row at a time, scalar loads
-//   wide      a gather kernel built for memory-level parallelism: float4 loads, several rows in flight per thread
-// each on a table in mapped host memory (zero-copy) and, as a reference, on a table in GPU memory.
+//   pool      launch_pool from embedding.cu: one warp per bag, one row at a time, scalar loads (the all-GPU kernel)
+//   wide      a plain gather (out[i] = table[rows[i]]) with float4 loads and 4 rows in flight per thread
+//   zc        pool_zc_kernel from include/zc_kernels.h, the kernel gpu_tier_zerocopy runs: scalar loads, 4 rows in flight
+//   zcw4/8/16 pool_zc_wide_kernel with 4, 8 or 16 rows in flight: the pooling kernel with float4 loads
+// pool and wide run on a table in mapped host memory (zero-copy) and, as a reference, on a table in GPU memory; the
+// zc kernels (which read through a remap, here all -1 so every row is cold) run on the host table only.
 // Payload GB/s = rows * D * 4 bytes / kernel time. The table is filled with values that depend on the row and
 // column so the first rows of each kernel's output are checked against the table.
 
@@ -23,6 +26,7 @@
 #include <cuda_runtime.h>
 
 #include "embedding.h"
+#include "zc_kernels.h"
 
 #define CUDA_CHECK(call) do { \
     cudaError_t err = call; \
@@ -119,10 +123,13 @@ int main(int argc, char** argv) {
         for (int b = 0; b <= bags; b++) offsets[b] = b * L;
         int *d_off, *d_rows;
         float *d_out;
+        int* d_remap;
         CUDA_CHECK(cudaMalloc((void**)&d_off, offsets.size() * sizeof(int)));
         CUDA_CHECK(cudaMalloc((void**)&d_rows, (size_t)N * sizeof(int)));
         CUDA_CHECK(cudaMalloc((void**)&d_out, (size_t)N * D * sizeof(float)));
         CUDA_CHECK(cudaMemcpy(d_off, offsets.data(), offsets.size() * sizeof(int), cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMalloc((void**)&d_remap, (size_t)trows * sizeof(int)));
+        CUDA_CHECK(cudaMemset(d_remap, 0xff, (size_t)trows * sizeof(int)));  // every row is cold
 
         for (int pat = 0; pat < 2; pat++) {
             const char* pname = pat == 0 ? "sequential" : "random";
@@ -134,10 +141,18 @@ int main(int argc, char** argv) {
             for (int mem = 0; mem < 2; mem++) {
                 const float* tab = mem == 0 ? h_dev : d_table;
                 const char* mname = mem == 0 ? "zero-copy" : "vram";
-                for (int kern = 0; kern < 2; kern++) {
+                // kernels: 0 pool, 1 wide, 2 zc, 3 zcw4, 4 zcw8, 5 zcw16 (2..5 on the host table only, and zcw needs a D it fits)
+                const char* kname[] = {"pool", "wide", "zc", "zcw4", "zcw8", "zcw16"};
+                for (int kern = 0; kern < 6; kern++) {
+                    if (kern >= 2 && (mem != 0 || (kern >= 3 && !zc_wide_ok(D)))) continue;
                     auto run = [&]() {
                         if (kern == 0) {
                             launch_pool(tab, d_off, d_rows, bags, D, nullptr, d_out, 0);
+                        } else if (kern == 2) {
+                            CUDA_CHECK(launch_pool_zc(d_table, tab, d_remap, d_off, d_rows, bags, D, d_out, 0));
+                        } else if (kern >= 3) {
+                            CUDA_CHECK(launch_pool_zc_wide(d_table, tab, d_remap, d_off, d_rows, bags, D, d_out, 0,
+                                                           kern == 3 ? 4 : kern == 4 ? 8 : 16));
                         } else {
                             const int R = 4;
                             int D4 = D / 4, G = D4 < 32 ? D4 : 32;
@@ -173,13 +188,14 @@ int main(int argc, char** argv) {
                     float ms = tm.stop() / iters;
                     double gbs = (double)N * D * 4 / (ms * 1e6);
                     printf("| %3d | %5d | %-10s | %-6s | %-9s | %12.2f | %7.1f | %-5s |\n", D, D * 4, pname,
-                           kern == 0 ? "pool" : "wide", mname, gbs, N / (ms * 1e3), ok ? "ok" : "WRONG");
+                           kname[kern], mname, gbs, N / (ms * 1e3), ok ? "ok" : "WRONG");
                 }
             }
         }
         CUDA_CHECK(cudaFree(d_off));
         CUDA_CHECK(cudaFree(d_rows));
         CUDA_CHECK(cudaFree(d_out));
+        CUDA_CHECK(cudaFree(d_remap));
         CUDA_CHECK(cudaFree(d_table));
         CUDA_CHECK(cudaFreeHost(h_table));
     }
