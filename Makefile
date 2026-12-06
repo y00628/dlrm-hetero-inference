@@ -1,5 +1,6 @@
 # GHC (RTX 2080): make
 # PSC (V100):     make ARCH=sm_70
+# NCCL engine: make bin/mgpu_table_nccl ARCH=sm_70 [NCCL_HOME=<dir with include/ and lib/>]
 
 CXX ?= g++
 NVCC ?= nvcc
@@ -25,7 +26,15 @@ CUBLAS = -lcublas
 COMMON = src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp
 GPU_COMMON = src/gpu/embedding.cu
 DENSE = src/gpu/dense.cu
+MGPU = src/multigpu/shard.cpp src/multigpu/exchange.cu src/multigpu/mgpu_table.cu
 HEADERS = $(wildcard include/*.h)
+
+# NCCL from a module or from NCCL_HOME
+ifdef NCCL_HOME
+    NCCL = -I$(NCCL_HOME)/include -L$(NCCL_HOME)/lib -Xlinker -rpath,$(NCCL_HOME)/lib -lnccl
+else
+    NCCL = -lnccl
+endif
 
 HAVE_NVCC := $(shell which $(NVCC) 2>/dev/null)
 ifeq ($(HAVE_NVCC),)
@@ -34,7 +43,8 @@ ifeq ($(HAVE_NVCC),)
     endif
 endif
 CPU_TARGETS := bin/trace_info bin/check bin/cpu_ref bin/hot_profile
-GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie bin/bench_gather
+GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie bin/bench_gather \
+               bin/mgpu_table_emul
 
 ifeq ($(HAVE_NVCC),)
 all: $(CPU_TARGETS)
@@ -84,6 +94,14 @@ bin/bench_pcie: src/tools/bench_pcie.cu
 bin/bench_gather: src/tools/bench_gather.cu $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
 	$(NVCC) $(NVCCFLAGS) src/tools/bench_gather.cu $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
+
+bin/mgpu_table_emul: $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) -DMGPU_EMUL $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS) -lpthread
+
+bin/mgpu_table_nccl: $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS) -lpthread $(NCCL)
 
 clean:
 	rm -rf bin
