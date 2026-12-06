@@ -54,7 +54,7 @@ have_trace() {
     tf=$(trace_of "$cfg")
     if ! trace_ok "$cfg"; then
         case $1 in
-            tiny|small|medium)
+            tiny|small|medium|medium_fit)
                 echo "  $1: trace missing or broken, regenerating"
                 rm -f "$tf"
                 "$PY" tools/gen_trace.py "$cfg" > "$OUT/gen_$1.log" 2>&1 || tail -3 "$OUT/gen_$1.log" | sed 's/^/      /'
@@ -141,13 +141,30 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
 
         for f in $CORR_FRACS; do
             rm -f tier_b*_pooled.bin zc_b*_pooled.bin
-            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tp.csv" > "$d/tp_$f.log" 2>&1; then
+            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tp.csv" --dump-all-ctr > "$d/tp_$f.log" 2>&1; then
+                mv "data/gpu_tier_pool_${tag}_allctr.bin" "$d/tp_${f}_allctr.bin" 2> /dev/null
                 take_dumps tier "$d/tp_$f"
                 chk "$tag: gpu_tier_pool cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/tp_${f}_b0.bin"
                 chk "$tag: gpu_tier_pool cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/tp_${f}_b1.bin"
                 chk_ctr "$tag: gpu_tier_pool cache=$f" "$tag" gpu_tier_pool
             else
                 bad "$tag: gpu_tier_pool cache=$f failed (see $d/tp_$f.log)"; tail -4 "$d/tp_$f.log" | sed 's/^/      /'
+            fi
+            rm -f tierov_b*_pooled.bin
+            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tpo.csv" --overlap --dump-all-ctr > "$d/tpo_$f.log" 2>&1; then
+                mv "data/gpu_tier_pool_overlap_${tag}_allctr.bin" "$d/tpo_${f}_allctr.bin" 2> /dev/null
+                # every batch, serial vs pipelined, must be identical (tolerance 0): this is the race test
+                if ./bin/check "$d/tp_${f}_allctr.bin" "$d/tpo_${f}_allctr.bin" 0 > "$OUT/check.out" 2>&1; then
+                    ok "$tag: gpu_tier_pool --overlap cache=$f == serial on every batch"
+                else
+                    bad "$tag: gpu_tier_pool --overlap cache=$f differs from serial on some batch"; tail -2 "$OUT/check.out" | sed 's/^/      /'
+                fi
+                take_dumps tierov "$d/tpo_$f"
+                chk "$tag: gpu_tier_pool --overlap cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/tpo_${f}_b0.bin"
+                chk "$tag: gpu_tier_pool --overlap cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/tpo_${f}_b1.bin"
+                chk_ctr "$tag: gpu_tier_pool --overlap cache=$f" "$tag" gpu_tier_pool_overlap
+            else
+                bad "$tag: gpu_tier_pool --overlap cache=$f failed (see $d/tpo_$f.log)"; tail -4 "$d/tpo_$f.log" | sed 's/^/      /'
             fi
             if ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/zc.csv" > "$d/zc_$f.log" 2>&1; then
                 take_dumps zc "$d/zc_$f"
@@ -160,7 +177,7 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
             fi
         done
     done
-    rm -f ref_b*.bin gpu_b*_pooled.bin tier_b*_pooled.bin zc_b*_pooled.bin
+    rm -f ref_b*.bin gpu_b*_pooled.bin tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin
     echo
     echo "correctness: $pass passed, $fail failed"
 fi
@@ -203,9 +220,11 @@ if [ "$PART" = all ] || [ "$PART" = 2 ]; then
                 printf "%s  " "$(grep -o 'hit rate [0-9.]*' "$d/pool_$f.log")"
             fi
             printf "  zerocopy: "
-            try "$d/zc_$f.log" ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" && echo ok
+            try "$d/zc_$f.log" ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" && printf "ok  "
+            printf "  pool overlap: "
+            try "$d/poolov_$f.log" ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/results.csv" --overlap && echo ok
         done
-        rm -f tier_b*_pooled.bin zc_b*_pooled.bin gpu_b*_pooled.bin
+        rm -f tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin gpu_b*_pooled.bin
     done
 
     echo

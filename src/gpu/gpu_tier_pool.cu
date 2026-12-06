@@ -2,11 +2,21 @@
 // Per batch: CPU threads split lookups into hot/cold and sum the cold rows of each bag (AVX2),
 // one partial sum per bag crosses PCIe, and the GPU adds the hot rows on top.
 //
-// Usage: ./bin/gpu_tier_pool <config> <cache_fraction> [hot_file]
+// Usage: ./bin/gpu_tier_pool <config> <cache_fraction> [hot_file] [results.csv] [--overlap] [--dump-all-ctr]
 //   cache_fraction  fraction of all rows kept on the GPU, e.g. 0.25
 //   hot_file        int32 pairs (table, row), hottest first (from the hot-row profiler).
 //                   Without it the first rows of each table are cached (for correctness tests).
 // Runs the full model: the bottom MLP is launched before the CPU gather so it overlaps with it.
+//
+// --overlap pipelines batches: the CPU gathers batch i+1 while the GPU copies, pools and runs the dense stage of
+// batch i. Results are then reported as impl "gpu_tier_pool_overlap" and "total" is the steady-state time per batch
+// (gap between consecutive batch completions), not the latency of one batch. Without --overlap every batch finishes
+// before the next one starts, as before. The pipeline can hide at most the GPU-side work behind the CPU gather,
+// so the gain is small when the CPU gather dominates.
+//
+// --dump-all-ctr also writes the CTR of every batch (warm-up and timed) to data/<impl>_<config>_allctr.bin. Only the
+// first two batches are dumped otherwise, and those are synchronized, so they never go through the pipelined path.
+// Compare the serial and --overlap files with bin/check to test the pipeline on all batches.
 // Writes data/gpu_tier_pool_<config>_b{0,1}_{pooled,ctr}.bin and appends to data/results.csv.
 
 #include <algorithm>
@@ -16,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "check.h"
 #include "cold_pool.h"
 #include "config.h"
 #include "cuda_utils.h"
@@ -71,8 +82,17 @@ int main(int argc, char** argv) {
     double fraction = atof(argv[2]);
     const char* hot_file = nullptr;
     string csv = "data/results.csv";
+    bool overlap = false, dump_all_ctr = false;
     for (int a = 3; a < argc; a++) {
         string arg = argv[a];
+        if (arg == "--dump-all-ctr") {
+            dump_all_ctr = true;
+            continue;
+        }
+        if (arg == "--overlap") {
+            overlap = true;
+            continue;
+        }
         if (arg.size() >= 4 && arg.substr(arg.size() - 4) == ".csv") {
             csv = arg;
         } else {
@@ -170,85 +190,144 @@ int main(int argc, char** argv) {
     int max_lookups = 0;
     for (const auto& fb : batches) max_lookups = max(max_lookups, fb.num_lookups);
 
-    // Pinned staging buffers written by the CPU, and their device copies
-    int *h_hot_offsets, *h_hot_slots;
-    float* h_cold_sum;
-    CUDA_CHECK(cudaMallocHost(&h_hot_offsets, (num_bags + 1) * sizeof(int)));
-    CUDA_CHECK(cudaMallocHost(&h_hot_slots, max_lookups * sizeof(int)));
-    CUDA_CHECK(cudaMallocHost(&h_cold_sum, (i64)num_bags * D * sizeof(float)));
+    // Pinned staging buffers written by the CPU. Two sets: with --overlap the CPU fills one set for batch i while
+    // the copies of batch i-1 may still be reading the other.
+    int *h_hot_offsets[2], *h_hot_slots[2];
+    float* h_cold_sum[2];
+    for (int k = 0; k < 2; k++) {
+        CUDA_CHECK(cudaMallocHost(&h_hot_offsets[k], (num_bags + 1) * sizeof(int)));
+        CUDA_CHECK(cudaMallocHost(&h_hot_slots[k], max_lookups * sizeof(int)));
+        CUDA_CHECK(cudaMallocHost(&h_cold_sum[k], (i64)num_bags * D * sizeof(float)));
+    }
 
+    // Dense features of every batch in one pinned array, so their copy is truly asynchronous
+    const size_t dense_stride = (size_t)cfg.batch_size * cfg.num_dense;
+    float* h_dense_all;
+    CUDA_CHECK(cudaMallocHost(&h_dense_all, dense_in.size() * dense_stride * sizeof(float)));
+    for (size_t b = 0; b < dense_in.size(); b++) memcpy(h_dense_all + b * dense_stride, dense_in[b].data(), dense_stride * sizeof(float));
+    vector<vector<float>>().swap(dense_in);
+
+    // Device buffers. One set is enough: everything GPU-side runs on one stream, so batch i+1 only touches a
+    // buffer after batch i has finished with it.
     int *d_hot_offsets, *d_hot_slots;
     float *d_cold_sum, *d_out, *d_dense, *d_ctr;
     CUDA_CHECK(cudaMalloc(&d_hot_offsets, (num_bags + 1) * sizeof(int)));
     CUDA_CHECK(cudaMalloc(&d_hot_slots, max_lookups * sizeof(int)));
     CUDA_CHECK(cudaMalloc(&d_cold_sum, (i64)num_bags * D * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_out, (i64)num_bags * D * sizeof(float)));
-    CUDA_CHECK(cudaMalloc(&d_dense, (i64)cfg.batch_size * cfg.num_dense * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_dense, dense_stride * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_ctr, cfg.batch_size * sizeof(float)));
 
     cudaStream_t stream;
     CUDA_CHECK(cudaStreamCreate(&stream));
     dense.set_stream(stream);
-    GpuTimer h2d_timer, lookup_timer, bot_timer, top_timer;
-    StageTimes times;
+
+    // Every iteration gets its own events: with --overlap several batches are in flight at once
+    struct IterEvents {
+        cudaEvent_t h2d0, h2d1, bot0, bot1, lk0, lk1, top0, top1, done;
+    };
+    const int total_iters = WARMUP_BATCHES + TIMED_BATCHES;
+    vector<IterEvents> ev(total_iters);
+    for (auto& e : ev) {
+        for (cudaEvent_t* pe : {&e.h2d0, &e.h2d1, &e.bot0, &e.bot1, &e.lk0, &e.lk1, &e.top0, &e.top1, &e.done})
+            CUDA_CHECK(cudaEventCreate(pe));
+    }
+    auto elapsed = [](cudaEvent_t a, cudaEvent_t b) {
+        float ms = 0;
+        CUDA_CHECK(cudaEventElapsedTime(&ms, a, b));
+        return (double)ms;
+    };
+
+    vector<double> cpu_ms_all(total_iters, 0.0), wall_all(total_iters, 0.0);
+    float* h_ctr_all = nullptr;  // CTR of every batch, copied back asynchronously (only with --dump-all-ctr)
+    if (dump_all_ctr) CUDA_CHECK(cudaMallocHost(&h_ctr_all, (size_t)total_iters * cfg.batch_size * sizeof(float)));
     long long hot_total = 0, cold_total = 0;
     double pcie_bytes = 0;
+    printf("mode: %s\n", overlap ? "overlap (CPU gathers batch i+1 while the GPU runs batch i)" : "serial");
 
-    for (int i = 0; i < WARMUP_BATCHES + TIMED_BATCHES; i++) {
+    for (int i = 0; i < total_iters; i++) {
         int bi = cycle_start + i % cycle_len;
         auto& fb = batches[bi];
+        IterEvents& e = ev[i];
+        const int hs = overlap ? i % 2 : 0;  // host staging set for this batch
         double t0 = now_ms();
 
+        // The copies of batch i-2 read this staging set; wait until they are done before the CPU overwrites it
+        if (overlap && i >= 2) CUDA_CHECK(cudaEventSynchronize(ev[i - 2].h2d1));
+
         // GPU: bottom MLP on the dense features, running while the CPU gathers cold rows below
-        bot_timer.start(stream);
-        CUDA_CHECK(cudaMemcpyAsync(d_dense, dense_in[bi].data(), (size_t)cfg.batch_size * cfg.num_dense * sizeof(float),
+        CUDA_CHECK(cudaEventRecord(e.bot0, stream));
+        CUDA_CHECK(cudaMemcpyAsync(d_dense, h_dense_all + (size_t)bi * dense_stride, dense_stride * sizeof(float),
                                    cudaMemcpyHostToDevice, stream));
         dense.bottom(d_dense, stream);
-        bot_timer.stop(stream);
+        CUDA_CHECK(cudaEventRecord(e.bot1, stream));
 
-        // CPU: split hot/cold and pool cold rows into h_cold_sum
+        // CPU: split hot/cold and pool cold rows into the staging set
         long long num_cold = 0;
-        int num_hot = split_and_pool(fb.offsets, fb.rows, num_bags, remap.data(), host_table, D, h_hot_offsets,
-                                     h_hot_slots, h_cold_sum, &num_cold);
-        double cpu_ms = now_ms() - t0;
+        int num_hot = split_and_pool(fb.offsets, fb.rows, num_bags, remap.data(), host_table, D, h_hot_offsets[hs],
+                                     h_hot_slots[hs], h_cold_sum[hs], &num_cold);
+        cpu_ms_all[i] = now_ms() - t0;
 
         // PCIe: hot slots and one partial sum per bag
-        h2d_timer.start(stream);
-        CUDA_CHECK(cudaMemcpyAsync(d_hot_offsets, h_hot_offsets, (num_bags + 1) * sizeof(int), cudaMemcpyHostToDevice, stream));
-        CUDA_CHECK(cudaMemcpyAsync(d_hot_slots, h_hot_slots, num_hot * sizeof(int), cudaMemcpyHostToDevice, stream));
-        CUDA_CHECK(cudaMemcpyAsync(d_cold_sum, h_cold_sum, (i64)num_bags * D * sizeof(float), cudaMemcpyHostToDevice, stream));
-        h2d_timer.stop(stream);
+        CUDA_CHECK(cudaEventRecord(e.h2d0, stream));
+        CUDA_CHECK(cudaMemcpyAsync(d_hot_offsets, h_hot_offsets[hs], (num_bags + 1) * sizeof(int), cudaMemcpyHostToDevice, stream));
+        CUDA_CHECK(cudaMemcpyAsync(d_hot_slots, h_hot_slots[hs], num_hot * sizeof(int), cudaMemcpyHostToDevice, stream));
+        CUDA_CHECK(cudaMemcpyAsync(d_cold_sum, h_cold_sum[hs], (i64)num_bags * D * sizeof(float), cudaMemcpyHostToDevice, stream));
+        CUDA_CHECK(cudaEventRecord(e.h2d1, stream));
 
         // GPU: out = cold partial sum + hot rows from the cache
-        lookup_timer.start(stream);
+        CUDA_CHECK(cudaEventRecord(e.lk0, stream));
         launch_pool(d_cache, d_hot_offsets, d_hot_slots, num_bags, D, d_cold_sum, d_out, stream);
-        lookup_timer.stop(stream);
+        CUDA_CHECK(cudaEventRecord(e.lk1, stream));
 
-        top_timer.start(stream);
+        CUDA_CHECK(cudaEventRecord(e.top0, stream));
         dense.top_and_ctr(d_out, d_ctr, stream);
-        top_timer.stop(stream);
+        CUDA_CHECK(cudaEventRecord(e.top1, stream));
+        if (dump_all_ctr)
+            CUDA_CHECK(cudaMemcpyAsync(h_ctr_all + (size_t)i * cfg.batch_size, d_ctr, cfg.batch_size * sizeof(float),
+                                       cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaEventRecord(e.done, stream));
 
-        CUDA_CHECK(cudaStreamSynchronize(stream));
-        double total = now_ms() - t0;
+        // Serial mode finishes every batch before starting the next; overlap mode only does so for the dumped ones
+        if (!overlap || i < 2) CUDA_CHECK(cudaStreamSynchronize(stream));
+        wall_all[i] = now_ms() - t0;
 
         if (i < 2) {
-            string path = "data/gpu_tier_pool_" + cfg.name + "_b" + to_string(i) + "_pooled.bin";
+            string pre = overlap ? "data/gpu_tier_pool_overlap_" : "data/gpu_tier_pool_";
+            string path = pre + cfg.name + "_b" + to_string(i) + "_pooled.bin";
             dump_device(d_out, (size_t)num_bags * D, path);
-            dump_device(d_out, (size_t)num_bags * D, "tier_b" + to_string(i) + "_pooled.bin");
-            string cp = "data/gpu_tier_pool_" + cfg.name + "_b" + to_string(i) + "_ctr.bin";
-            dump_device(d_ctr, cfg.batch_size, cp);
+            dump_device(d_out, (size_t)num_bags * D, string(overlap ? "tierov_b" : "tier_b") + to_string(i) + "_pooled.bin");
+            dump_device(d_ctr, cfg.batch_size, pre + cfg.name + "_b" + to_string(i) + "_ctr.bin");
         }
         if (i >= WARMUP_BATCHES) {
-            times["cpu_gather"].push_back(cpu_ms);
-            times["h2d"].push_back(h2d_timer.elapsed_ms());
-            times["lookup"].push_back(lookup_timer.elapsed_ms());
-            times["dense_bot"].push_back(bot_timer.elapsed_ms());
-            times["interact_top"].push_back(top_timer.elapsed_ms());
-            times["total"].push_back(total);
             hot_total += num_hot;
             cold_total += num_cold;
             pcie_bytes += (num_bags + 1 + num_hot) * 4.0 + (double)num_bags * D * 4.0;
         }
+    }
+    CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (dump_all_ctr) {
+        string path = string(overlap ? "data/gpu_tier_pool_overlap_" : "data/gpu_tier_pool_") + cfg.name + "_allctr.bin";
+        write_dump(path, h_ctr_all, (size_t)total_iters * cfg.batch_size);
+        printf("wrote %s (CTR of all %d batches)\n", path.c_str(), total_iters);
+        cudaFreeHost(h_ctr_all);
+    }
+
+    StageTimes times;
+    for (int i = WARMUP_BATCHES; i < total_iters; i++) {
+        times["cpu_gather"].push_back(cpu_ms_all[i]);
+        times["h2d"].push_back(elapsed(ev[i].h2d0, ev[i].h2d1));
+        times["lookup"].push_back(elapsed(ev[i].lk0, ev[i].lk1));
+        times["dense_bot"].push_back(elapsed(ev[i].bot0, ev[i].bot1));
+        times["interact_top"].push_back(elapsed(ev[i].top0, ev[i].top1));
+        // overlap: steady-state time per batch = gap between consecutive completions on the GPU
+        times["total"].push_back(overlap ? elapsed(ev[i - 1].done, ev[i].done) : wall_all[i]);
+    }
+    {
+        vector<double> t = times["total"];
+        sort(t.begin(), t.end());
+        printf("%s: median %.2f ms/batch (B=%d)%s -> %.0f samples/s\n", cfg.name.c_str(), t[t.size() / 2], cfg.batch_size,
+               overlap ? " steady state" : "", cfg.batch_size / (t[t.size() / 2] / 1000.0));
     }
 
     double hit_rate = (double)hot_total / (hot_total + cold_total);
@@ -263,14 +342,20 @@ int main(int argc, char** argv) {
 
     string variant = string("cache=") + argv[2];
     if (hot_file == nullptr) variant += " first-rows";
-    append_results(csv, cfg, "gpu_tier_pool", variant, 1, times);
+    append_results(csv, cfg, overlap ? "gpu_tier_pool_overlap" : "gpu_tier_pool", variant, 1, times);
 
     free_flat_batches(batches);
     dense.destroy();
     free(host_table);
-    cudaFreeHost(h_hot_offsets);
-    cudaFreeHost(h_hot_slots);
-    cudaFreeHost(h_cold_sum);
+    for (int k = 0; k < 2; k++) {
+        cudaFreeHost(h_hot_offsets[k]);
+        cudaFreeHost(h_hot_slots[k]);
+        cudaFreeHost(h_cold_sum[k]);
+    }
+    cudaFreeHost(h_dense_all);
+    for (auto& e : ev) {
+        for (cudaEvent_t pe : {e.h2d0, e.h2d1, e.bot0, e.bot1, e.lk0, e.lk1, e.top0, e.top1, e.done}) cudaEventDestroy(pe);
+    }
     cudaFree(d_cache);
     cudaFree(d_hot_offsets);
     cudaFree(d_hot_slots);

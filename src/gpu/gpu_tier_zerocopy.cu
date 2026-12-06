@@ -147,15 +147,25 @@ int main(int argc, char** argv) {
     auto cached = pick_cached_rows(cfg, base, capacity, hot_file);
     i64 num_cached = cached.size();
     vector<int> remap(total_rows, -1);
-    vector<float> h_cache(max(num_cached, 1LL) * D);
-    for (i64 s = 0; s < num_cached; s++) {
-        remap[cached[s]] = (int)s;
-        memcpy(&h_cache[s * D], host_table + (i64)cached[s] * D, D * sizeof(float));
-    }
     float* d_cache;
     int* d_remap;
-    CUDA_CHECK(cudaMalloc(&d_cache, h_cache.size() * sizeof(float)));
-    CUDA_CHECK(cudaMemcpy(d_cache, h_cache.data(), h_cache.size() * sizeof(float), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMalloc(&d_cache, max(num_cached, 1LL) * D * sizeof(float)));
+    // Upload the cache in chunks: a full host copy of it would add up to a whole cache of address space, and GHC
+    // caps a process at 16 GiB.
+    {
+        const i64 chunk_rows = 65536;
+        vector<float> staging(chunk_rows * D);
+        for (i64 s = 0; s < num_cached; s += chunk_rows) {
+            i64 count = min(chunk_rows, num_cached - s);
+            for (i64 i = 0; i < count; i++) {
+                i64 slot = s + i;
+                remap[cached[slot]] = (int)slot;
+                memcpy(&staging[i * D], host_table + (i64)cached[slot] * D, D * sizeof(float));
+            }
+            CUDA_CHECK(cudaMemcpy(d_cache + s * D, staging.data(), count * D * sizeof(float), cudaMemcpyHostToDevice));
+        }
+    }
+    vector<int>().swap(cached);
     CUDA_CHECK(cudaMalloc(&d_remap, total_rows * sizeof(int)));
     CUDA_CHECK(cudaMemcpy(d_remap, remap.data(), total_rows * sizeof(int), cudaMemcpyHostToDevice));
     printf("tables: %.2f GB in mapped host memory, %lld rows (%.2f GB) cached on GPU\n", total_rows * D * 4.0 / 1e9,
