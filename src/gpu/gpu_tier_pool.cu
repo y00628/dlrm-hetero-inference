@@ -2,7 +2,7 @@
 // Per batch: CPU threads split lookups into hot/cold and sum the cold rows of each bag (AVX2),
 // one partial sum per bag crosses PCIe, and the GPU adds the hot rows on top.
 //
-// Usage: ./bin/gpu_tier_pool <config> <cache_fraction> [hot_file] [results.csv] [--overlap]
+// Usage: ./bin/gpu_tier_pool <config> <cache_fraction> [hot_file] [results.csv] [--overlap] [--dump-all-ctr]
 //   cache_fraction  fraction of all rows kept on the GPU, e.g. 0.25
 //   hot_file        int32 pairs (table, row), hottest first (from the hot-row profiler).
 //                   Without it the first rows of each table are cached (for correctness tests).
@@ -13,6 +13,10 @@
 // (gap between consecutive batch completions), not the latency of one batch. Without --overlap every batch finishes
 // before the next one starts, as before. The pipeline can hide at most the GPU-side work behind the CPU gather,
 // so the gain is small when the CPU gather dominates.
+//
+// --dump-all-ctr also writes the CTR of every batch (warm-up and timed) to data/<impl>_<config>_allctr.bin. Only the
+// first two batches are dumped otherwise, and those are synchronized, so they never go through the pipelined path.
+// Compare the serial and --overlap files with bin/check to test the pipeline on all batches.
 // Writes data/gpu_tier_pool_<config>_b{0,1}_{pooled,ctr}.bin and appends to data/results.csv.
 
 #include <algorithm>
@@ -22,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "check.h"
 #include "cold_pool.h"
 #include "config.h"
 #include "cuda_utils.h"
@@ -77,9 +82,13 @@ int main(int argc, char** argv) {
     double fraction = atof(argv[2]);
     const char* hot_file = nullptr;
     string csv = "data/results.csv";
-    bool overlap = false;
+    bool overlap = false, dump_all_ctr = false;
     for (int a = 3; a < argc; a++) {
         string arg = argv[a];
+        if (arg == "--dump-all-ctr") {
+            dump_all_ctr = true;
+            continue;
+        }
         if (arg == "--overlap") {
             overlap = true;
             continue;
@@ -230,6 +239,8 @@ int main(int argc, char** argv) {
     };
 
     vector<double> cpu_ms_all(total_iters, 0.0), wall_all(total_iters, 0.0);
+    float* h_ctr_all = nullptr;  // CTR of every batch, copied back asynchronously (only with --dump-all-ctr)
+    if (dump_all_ctr) CUDA_CHECK(cudaMallocHost(&h_ctr_all, (size_t)total_iters * cfg.batch_size * sizeof(float)));
     long long hot_total = 0, cold_total = 0;
     double pcie_bytes = 0;
     printf("mode: %s\n", overlap ? "overlap (CPU gathers batch i+1 while the GPU runs batch i)" : "serial");
@@ -272,6 +283,9 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaEventRecord(e.top0, stream));
         dense.top_and_ctr(d_out, d_ctr, stream);
         CUDA_CHECK(cudaEventRecord(e.top1, stream));
+        if (dump_all_ctr)
+            CUDA_CHECK(cudaMemcpyAsync(h_ctr_all + (size_t)i * cfg.batch_size, d_ctr, cfg.batch_size * sizeof(float),
+                                       cudaMemcpyDeviceToHost, stream));
         CUDA_CHECK(cudaEventRecord(e.done, stream));
 
         // Serial mode finishes every batch before starting the next; overlap mode only does so for the dumped ones
@@ -292,6 +306,12 @@ int main(int argc, char** argv) {
         }
     }
     CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (dump_all_ctr) {
+        string path = string(overlap ? "data/gpu_tier_pool_overlap_" : "data/gpu_tier_pool_") + cfg.name + "_allctr.bin";
+        write_dump(path, h_ctr_all, (size_t)total_iters * cfg.batch_size);
+        printf("wrote %s (CTR of all %d batches)\n", path.c_str(), total_iters);
+        cudaFreeHost(h_ctr_all);
+    }
 
     StageTimes times;
     for (int i = WARMUP_BATCHES; i < total_iters; i++) {

@@ -141,7 +141,8 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
 
         for f in $CORR_FRACS; do
             rm -f tier_b*_pooled.bin zc_b*_pooled.bin
-            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tp.csv" > "$d/tp_$f.log" 2>&1; then
+            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tp.csv" --dump-all-ctr > "$d/tp_$f.log" 2>&1; then
+                mv "data/gpu_tier_pool_${tag}_allctr.bin" "$d/tp_${f}_allctr.bin" 2> /dev/null
                 take_dumps tier "$d/tp_$f"
                 chk "$tag: gpu_tier_pool cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/tp_${f}_b0.bin"
                 chk "$tag: gpu_tier_pool cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/tp_${f}_b1.bin"
@@ -150,7 +151,14 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
                 bad "$tag: gpu_tier_pool cache=$f failed (see $d/tp_$f.log)"; tail -4 "$d/tp_$f.log" | sed 's/^/      /'
             fi
             rm -f tierov_b*_pooled.bin
-            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tpo.csv" --overlap > "$d/tpo_$f.log" 2>&1; then
+            if ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/tpo.csv" --overlap --dump-all-ctr > "$d/tpo_$f.log" 2>&1; then
+                mv "data/gpu_tier_pool_overlap_${tag}_allctr.bin" "$d/tpo_${f}_allctr.bin" 2> /dev/null
+                # every batch, serial vs pipelined, must be identical (tolerance 0): this is the race test
+                if ./bin/check "$d/tp_${f}_allctr.bin" "$d/tpo_${f}_allctr.bin" 0 > "$OUT/check.out" 2>&1; then
+                    ok "$tag: gpu_tier_pool --overlap cache=$f == serial on every batch"
+                else
+                    bad "$tag: gpu_tier_pool --overlap cache=$f differs from serial on some batch"; tail -2 "$OUT/check.out" | sed 's/^/      /'
+                fi
                 take_dumps tierov "$d/tpo_$f"
                 chk "$tag: gpu_tier_pool --overlap cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/tpo_${f}_b0.bin"
                 chk "$tag: gpu_tier_pool --overlap cache=$f == reference (batch 1)" "$d/ref_b1.bin" "$d/tpo_${f}_b1.bin"
