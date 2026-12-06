@@ -1,5 +1,6 @@
 # GHC (RTX 2080): make
 # NCSA Delta:     make ARCH=sm_80 (A100), sm_86 (A40), sm_90 (H200)
+# NCCL engine:    make bin/mgpu_table_nccl bin/bench_alltoall ARCH=sm_80 [NCCL_HOME=<dir with include/ and lib/>]
 
 CXX ?= g++
 NVCC ?= nvcc
@@ -20,12 +21,20 @@ endif
 CXXFLAGS = -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude
 NVCCFLAGS = -O3 -std=c++17 -arch=$(ARCH) $(NVCC_CCBIN) -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma
 NVLIBS = -lgomp
-CUBLAS = -lcublas
+CUBLAS ?= -lcublas
 
 COMMON = src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp
 GPU_COMMON = src/gpu/embedding.cu
 DENSE = src/gpu/dense.cu
+MGPU = src/multigpu/shard.cpp src/multigpu/exchange.cu src/multigpu/mgpu_table.cu
 HEADERS = $(wildcard include/*.h)
+
+# NCCL from a module or from NCCL_HOME
+ifdef NCCL_HOME
+    NCCL = -I$(NCCL_HOME)/include -L$(NCCL_HOME)/lib -Xlinker -rpath,$(NCCL_HOME)/lib -lnccl
+else
+    NCCL = -lnccl
+endif
 
 HAVE_NVCC := $(shell which $(NVCC) 2>/dev/null)
 ifeq ($(HAVE_NVCC),)
@@ -34,7 +43,8 @@ ifeq ($(HAVE_NVCC),)
     endif
 endif
 CPU_TARGETS := bin/trace_info bin/check bin/cpu_ref bin/hot_profile
-GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie bin/bench_gather
+GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie bin/bench_gather \
+               bin/mgpu_table_emul
 
 ifeq ($(HAVE_NVCC),)
 all: $(CPU_TARGETS)
@@ -84,6 +94,18 @@ bin/bench_pcie: src/tools/bench_pcie.cu
 bin/bench_gather: src/tools/bench_gather.cu $(GPU_COMMON) $(COMMON) $(HEADERS)
 	mkdir -p bin
 	$(NVCC) $(NVCCFLAGS) src/tools/bench_gather.cu $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
+
+bin/mgpu_table_emul: $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) -DMGPU_EMUL $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS) -lpthread
+
+bin/mgpu_table_nccl: $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) $(MGPU) $(DENSE) $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS) $(CUBLAS) -lpthread $(NCCL)
+
+bin/bench_alltoall: src/tools/bench_alltoall.cu src/multigpu/shard.cpp src/multigpu/exchange.cu $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) src/tools/bench_alltoall.cu src/multigpu/shard.cpp src/multigpu/exchange.cu -o $@ $(NVLIBS) -lpthread $(NCCL)
 
 clean:
 	rm -rf bin

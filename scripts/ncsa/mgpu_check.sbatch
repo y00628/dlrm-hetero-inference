@@ -2,37 +2,39 @@
 #SBATCH -J dlrm-mgpu
 #SBATCH -p gpuA100x4
 #SBATCH -N 1
-#SBATCH --gpus-per-node=2
+#SBATCH --ntasks-per-node=1
+#SBATCH --gpus-per-node=4
+#SBATCH --gpu-bind=none
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64g
 #SBATCH -t 00:30:00
 #SBATCH -o slurm-%x-%j.out
 #
-# Multi-GPU correctness: run one multi-GPU binary and compare its output with the CPU reference.
+# Multi-GPU correctness: run a multi-GPU binary and compare its output with the CPU reference.
 #
 # Submit from the repo root:
-#   BIN=bin/mgpu_table_nccl CFG=tiny sbatch -A <account> scripts/ncsa/mgpu_check.sbatch
-#   BIN=bin/mgpu_table_nccl CFG=small BIN_ARGS="0.25" sbatch -A <account> --gpus-per-node=4 scripts/ncsa/mgpu_check.sbatch
+#   sbatch -A <account> scripts/ncsa/mgpu_check.sbatch                                       # 4 GPUs, K = 2 and 4
+#   CFGS="tiny small" KS=2 sbatch -A <account> --gpus-per-node=2 scripts/ncsa/mgpu_check.sbatch
+#   KS=8 sbatch -A <account> -p gpuA100x8 --gpus-per-node=8 scripts/ncsa/mgpu_check.sbatch  # 8 GPUs
 #
-#   BIN          the binary to run (default bin/mgpu_table_nccl). Built with `make $BIN`, so it needs a Makefile target.
-#   CFG          config name under configs/ (default tiny). tiny, small and medium traces are generated if missing.
-#   BIN_ARGS     extra arguments after the config, split on spaces (default none), e.g. a cache fraction
-#   DUMP_PREFIX  the binary writes data/<DUMP_PREFIX>_<CFG>_b{0,1}_{pooled,ctr}.bin like the single-GPU binaries
-#                (default: the binary's file name). Set it if the multi-GPU code names its dumps differently.
+#   BIN          binary to run (default bin/mgpu_table_nccl), built with `make $BIN`; NCCL comes from scripts/ncsa/env.sh
+#   CFGS         configs under configs/ (default "tiny small meta criteo"). tiny, small and medium traces are
+#                generated if missing; copy meta.trace and criteo.trace into $WORK/traces first, or they are skipped
+#   KS           GPU counts to run, passed as --gpus K (default "2 4"; "all" = every GPU of the job)
+#   BIN_ARGS     extra arguments for the binary (default none)
+#   DUMP_PREFIX  the binary writes data/<DUMP_PREFIX>_<cfg>_b{0,1}_{pooled,ctr}.bin (default: the binary's name)
 #
-# Exit code is 0 only if every comparison passed. The binary decides how many of the allocated GPUs it uses; this
-# script only prints the allocation and the GPU topology (NVLink or PCIe), which the report needs anyway.
+# Exit code is 0 only if every comparison passed.
 
 set -u
 cd "${SLURM_SUBMIT_DIR:-.}"
 . scripts/ncsa/env.sh
 
 BIN=${BIN:-bin/mgpu_table_nccl}
-CFG=${CFG:-tiny}
+CFGS=${CFGS:-${CFG:-"tiny small meta criteo"}}
+KS=${KS:-"2 4"}
 BIN_ARGS=${BIN_ARGS:-}
 DUMP_PREFIX=${DUMP_PREFIX:-$(basename "$BIN")}
-cfgfile=configs/$CFG.cfg
-[ -f "$cfgfile" ] || { echo "no $cfgfile"; exit 1; }
 
 echo "== node: $(hostname), job ${SLURM_JOB_ID:-none}, GPUs: ${SLURM_GPUS:-${SLURM_GPUS_ON_NODE:-?}}"
 nvidia-smi --query-gpu=index,name,memory.total --format=csv
@@ -40,36 +42,37 @@ nvidia-smi topo -m
 free -g | sed -n 1,2p
 
 make clean > /dev/null
-if ! make -j"$(nproc)" || ! make "$BIN"; then echo "build FAILED (ARCH=$ARCH, BIN=$BIN)"; exit 1; fi
-
-if ! trace_ok "$cfgfile"; then
-    case $CFG in
-        tiny | small | medium) "$PY" tools/gen_trace.py "$cfgfile" ;;
-        *) echo "trace for $CFG is missing; copy it into data/ first"; exit 1 ;;
-    esac
-fi
-
-rm -f ref_b*.bin
-echo "== reference: cpu_ref $CFG"
-./bin/cpu_ref "$cfgfile" "data/mgpu_ref.csv" || { echo "cpu_ref failed"; exit 1; }
-
-echo "== run: $BIN $CFG $BIN_ARGS"
-# shellcheck disable=SC2086
-"$BIN" "$cfgfile" $BIN_ARGS || { echo "$BIN failed"; exit 1; }
+if ! make -j"$(nproc)" || ! make "$BIN"; then echo "build FAILED (ARCH=$ARCH, BIN=$BIN, NCCL_HOME=${NCCL_HOME:-none})"; exit 1; fi
 
 pass=0
 fail=0
 chk() {  # chk <label> <ref> <other>
     if ./bin/check "$2" "$3" > check.out 2>&1; then echo "PASS: $1"; pass=$((pass + 1)); else echo "FAIL: $1"; tail -2 check.out | sed 's/^/      /'; fail=$((fail + 1)); fi
 }
-for b in 0 1; do
-    for kind in pooled ctr; do
-        dump=data/${DUMP_PREFIX}_${CFG}_b${b}_${kind}.bin
-        if [ -f "$dump" ]; then
-            chk "$BIN $CFG $kind batch $b == reference" "ref_b${b}_${kind}.bin" "$dump"
-        else
-            echo "FAIL: missing $dump (set DUMP_PREFIX if the binary names its dumps differently)"; fail=$((fail + 1))
-        fi
+
+for CFG in $CFGS; do
+    cfgfile=configs/$CFG.cfg
+    if ! trace_ok "$cfgfile"; then
+        case $CFG in tiny | small | medium) "$PY" tools/gen_trace.py "$cfgfile" ;; esac
+    fi
+    trace_ok "$cfgfile" || { echo "skip $CFG: no trace, copy it into $DATA_DIR"; continue; }
+
+    rm -f ref_b*.bin
+    echo "== reference: cpu_ref $CFG"
+    ./bin/cpu_ref "$cfgfile" data/mgpu_ref.csv > /dev/null || { echo "FAIL: cpu_ref $CFG"; fail=$((fail + 1)); continue; }
+
+    for K in $KS; do
+        args=$BIN_ARGS
+        [ "$K" != all ] && args="--gpus $K $args"
+        echo "== run: $BIN $CFG $args"
+        rm -f data/${DUMP_PREFIX}_${CFG}_b*.bin
+        # shellcheck disable=SC2086
+        if ! "$BIN" "$cfgfile" data/mgpu_check.csv $args; then echo "FAIL: $BIN $CFG $args"; fail=$((fail + 1)); continue; fi
+        for b in 0 1; do
+            for kind in pooled ctr; do
+                chk "$CFG K=$K $kind batch $b == reference" "ref_b${b}_${kind}.bin" "data/${DUMP_PREFIX}_${CFG}_b${b}_${kind}.bin"
+            done
+        done
     done
 done
 rm -f ref_b*.bin check.out
