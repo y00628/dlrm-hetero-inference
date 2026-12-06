@@ -9,6 +9,11 @@ Reads <results_dir>/sweep_<config>.csv and hot_profile_<config>.txt (default res
   stage_breakdown.png    per-stage median ms, pool and zero-copy, with the measured total as a marker
   hit_rate.png           hold-out and in-sample hit rate against cache size
 
+Repeat runs: extra copies of a sweep named <results_dir>/runs/sweep_<config>_r<N>.csv are pooled with sweep_<config>.csv.
+Each point is then the median of the per-run medians, and the error bar spans the lowest to highest run median (a point
+that only some runs cover uses the runs it has; a single run draws no error bar). The shaded band stays the within-run
+p10 to p90 spread. The gpu_tier_pool --overlap rows (impl gpu_tier_pool_overlap), when present, are drawn as a dashed line.
+
 Needs matplotlib. Configs are the sweep_*.csv files found in <results_dir>.
 """
 
@@ -35,8 +40,8 @@ STAGE_COLORS = {
 }
 
 
-def load_sweep(path):
-    """(impl, variant) -> {stage: {median, p10, p90, mean}}"""
+def read_runs(path):
+    """(impl, variant) -> {stage: {median, p10, p90, mean}} for one CSV"""
     out = {}
     with open(path) as f:
         for r in csv.DictReader(f):
@@ -47,6 +52,39 @@ def load_sweep(path):
                 "mean": float(r.get("mean_ms") or r["median_ms"]),
             }
     return out
+
+
+def load_sweep(paths):
+    """Pool one or more runs of the same sweep.
+
+    (impl, variant) -> {stage: {median, p10, p90, mean, lo, hi, n}}: median is the median of the run medians, lo/hi the
+    lowest and highest run median, n the number of runs that have the point.
+    """
+    runs = [read_runs(p) for p in paths]
+    out = {}
+    for key in {k for r in runs for k in r}:
+        for stage in {st for r in runs for st in r.get(key, {})}:
+            pts = [r[key][stage] for r in runs if stage in r.get(key, {})]
+            med = sorted(p["median"] for p in pts)
+            m = len(med)
+            mid = med[m // 2] if m % 2 else 0.5 * (med[m // 2 - 1] + med[m // 2])
+            out.setdefault(key, {})[stage] = {
+                "median": mid,
+                "p10": sum(p["p10"] for p in pts) / m,
+                "p90": sum(p["p90"] for p in pts) / m,
+                "mean": sum(p["mean"] for p in pts) / m,
+                "lo": med[0],
+                "hi": med[-1],
+                "n": m,
+            }
+    return out
+
+
+def sweep_files(res, cfg):
+    """The committed sweep plus any repeat runs under <res>/runs/."""
+    paths = [os.path.join(res, f"sweep_{cfg}.csv")]
+    paths += sorted(glob.glob(os.path.join(res, "runs", f"sweep_{cfg}_r*.csv")))
+    return paths
 
 
 def fractions(data):
@@ -60,6 +98,19 @@ def run(data, impl, f):
         if i == impl and v.startswith("cache=") and float(v.split("=")[1]) == f:
             return stages
     raise KeyError((impl, f))
+
+
+def has_run(data, impl, f):
+    try:
+        run(data, impl, f)
+        return True
+    except KeyError:
+        return False
+
+
+def err(points):
+    """yerr for plt.errorbar from pooled points: distance from the median to the lowest and highest run median."""
+    return [[p["median"] - p["lo"] for p in points], [p["hi"] - p["median"] for p in points]]
 
 
 def load_hot(path):
@@ -90,11 +141,21 @@ def fig_latency(configs, data, out_dir):
         d = data[cfg]
         fr = fractions(d)
         xs = list(range(len(fr)))
-        for impl, color, name in (("gpu_tier_pool", C_POOL, "pool (CPU pools cold rows)"),
-                                  ("gpu_tier_zerocopy", C_ZC, "zero-copy (GPU reads host rows)")):
-            tot = [run(d, impl, f)["total"] for f in fr]
-            ax.fill_between(xs, [t["p10"] for t in tot], [t["p90"] for t in tot], color=color, alpha=0.18, linewidth=0)
-            ax.plot(xs, [t["median"] for t in tot], marker="o", color=color, label=name, linewidth=2)
+        series = (("gpu_tier_pool", C_POOL, "-", "pool (CPU pools cold rows)"),
+                  ("gpu_tier_pool_overlap", C_POOL, "--", "pool, batches pipelined (--overlap)"),
+                  ("gpu_tier_zerocopy", C_ZC, "-", "zero-copy (GPU reads host rows)"))
+        for impl, color, ls, name in series:
+            keep = [(x, f) for x, f in zip(xs, fr) if has_run(d, impl, f)]
+            if not keep:
+                continue
+            kx = [x for x, _ in keep]
+            tot = [run(d, impl, f)["total"] for _, f in keep]
+            if ls == "-":
+                ax.fill_between(kx, [t["p10"] for t in tot], [t["p90"] for t in tot], color=color, alpha=0.18,
+                                linewidth=0)
+            ax.errorbar(kx, [t["median"] for t in tot], yerr=err(tot), marker="o" if ls == "-" else "s", color=color,
+                        linestyle=ls, label=name, linewidth=2 if ls == "-" else 1.4, capsize=3, elinewidth=1,
+                        markersize=5 if ls == "-" else 4)
         ref = d.get(("gpu_e2e", ""), {}).get("total")
         if ref:
             ax.axhline(ref["median"], color=C_REF, linestyle="--", linewidth=1)
@@ -103,12 +164,14 @@ def fig_latency(configs, data, out_dir):
         # crossover: first cache size where zero-copy is at least as fast as pool
         cross = None
         for i, f in enumerate(fr):
-            if run(d, "gpu_tier_zerocopy", f)["total"]["median"] <= run(d, "gpu_tier_pool", f)["total"]["median"]:
+            zc_med = run(d, "gpu_tier_zerocopy", f)["total"]["median"] if has_run(d, "gpu_tier_zerocopy", f) else None
+            if zc_med is not None and zc_med <= run(d, "gpu_tier_pool", f)["total"]["median"]:
                 cross = i
                 break
         if cross is not None:
             ax.axvline(cross, color="#999999", linestyle=":", linewidth=1)
-            ax.text(cross, ax.get_ylim()[1], " zero-copy wins from here", fontsize=8, color="#555555", va="top")
+            ax.text(cross, 0.98, " zero-copy wins from here", fontsize=8, color="#555555", va="top",
+                    transform=ax.get_xaxis_transform())
         ax.set_xticks(xs)
         ax.set_xticklabels([label(f) for f in fr])
         ax.set_xlabel("GPU cache size (share of all rows)")
@@ -117,8 +180,10 @@ def fig_latency(configs, data, out_dir):
         ax.set_ylim(bottom=0)
         ax.grid(axis="y", alpha=0.25)
         ax.spines[["top", "right"]].set_visible(False)
-    axes[0].legend(frameon=False, fontsize=8, loc="upper right")
-    fig.suptitle("Tiered embedding lookup, full model (median, band = p10 to p90)", y=1.02)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=9, loc="upper center", ncol=len(labels),
+               bbox_to_anchor=(0.5, 0.97))
+    fig.suptitle("Tiered embedding lookup, full model (median; band = p10 to p90 within a run; bars = min to max over runs)", y=1.05)
     fig.tight_layout()
     p = os.path.join(out_dir, "latency_vs_cache.png")
     fig.savefig(p, dpi=200, bbox_inches="tight")
@@ -201,7 +266,9 @@ def main():
     if not paths:
         raise SystemExit(f"no sweep_*.csv in {res}")
     configs = [os.path.basename(p)[len("sweep_"):-len(".csv")] for p in paths]
-    data = {c: load_sweep(p) for c, p in zip(configs, paths)}
+    data = {c: load_sweep(sweep_files(res, c)) for c in configs}
+    for c in configs:
+        print(f"{c}: {len(sweep_files(res, c))} run file(s)")
     hot = {}
     for c in configs:
         hp = os.path.join(res, f"hot_profile_{c}.txt")
