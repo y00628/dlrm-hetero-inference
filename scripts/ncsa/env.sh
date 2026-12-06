@@ -1,14 +1,16 @@
-# Shared setup for scripts/psc/*.sbatch (PSC Bridges-2). Source it from the repo root; do not run it directly.
+# Shared setup for scripts/ncsa/*.sbatch (NCSA Delta, x86 nodes). Source it from the repo root; do not run it directly.
 #
-# The module names and the GPU types below are assumptions, not checked on PSC: run `module avail cuda` and
-# `sinfo -p GPU -o "%G"` once and override the variables if they differ.
+# The module names, partition names and GPU types below are assumptions, not checked on Delta: on a login node run
+# `module avail cuda`, `sinfo -s` and `sinfo -o "%P %G %m"` once and override the variables if they differ.
 #   CUDA_MODULE  module that provides nvcc, cuBLAS and (later) NCCL    (default: cuda)
 #   GCC_MODULE   optional compiler module if the default g++ is too old for -std=c++17  (default: none)
-#   GPU_TYPE     GPU type of the job, used to pick the nvcc arch        (default: v100-32)
-#   ARCH         nvcc arch, overrides the GPU_TYPE guess (V100 sm_70, A100 sm_80, L40S sm_89, H100 sm_90)
-#   WORK         scratch directory for the python venv, traces and results (default: $PROJECT or $HOME)/dlrm-work
+#   GPU_TYPE     GPU type of the job, used to pick the nvcc arch        (default: a100; a40 and h200 also known)
+#   ARCH         nvcc arch, overrides the GPU_TYPE guess (A100 sm_80, A40 sm_86, H100 or H200 sm_90)
+#   WORK         scratch directory for the python venv, traces and results (default: $SCRATCH, else $HOME)/dlrm-work.
+#                Delta's home directory is small: point WORK at your project's scratch area, for example
+#                /scratch/<project>/$USER (check the path on the login node).
 #
-# Create the python venv (needs internet) once on a login node: `source scripts/psc/env.sh`. Compute nodes may
+# Create the python venv (needs internet) once on a login node: `source scripts/ncsa/env.sh`. Compute nodes may
 # not reach the internet, so the batch scripts only use what already exists.
 
 if ! type module > /dev/null 2>&1; then
@@ -21,17 +23,16 @@ else
     echo "env: WARNING no module command; assuming nvcc is already on the PATH"
 fi
 
-GPU_TYPE=${GPU_TYPE:-v100-32}
+GPU_TYPE=${GPU_TYPE:-a100}
 case $GPU_TYPE in
-    v100*) ARCH_GUESS=sm_70 ;;
     a100*) ARCH_GUESS=sm_80 ;;
-    l40s*) ARCH_GUESS=sm_89 ;;
-    h100*) ARCH_GUESS=sm_90 ;;
-    *) ARCH_GUESS=sm_70 ;;
+    a40*) ARCH_GUESS=sm_86 ;;
+    h100* | h200*) ARCH_GUESS=sm_90 ;;
+    *) ARCH_GUESS=sm_80 ;;
 esac
 export ARCH=${ARCH:-$ARCH_GUESS}
 
-export WORK=${WORK:-${PROJECT:-$HOME}/dlrm-work}
+export WORK=${WORK:-${SCRATCH:-$HOME}/dlrm-work}
 export PY=${PY:-$WORK/venv/bin/python}
 export DATA_DIR=${DATA_DIR:-$WORK/traces}
 mkdir -p "$WORK"

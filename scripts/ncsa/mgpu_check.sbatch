@@ -1,16 +1,18 @@
 #!/bin/bash
 #SBATCH -J dlrm-mgpu
-#SBATCH -p GPU
+#SBATCH -p gpuA100x4
 #SBATCH -N 1
-#SBATCH --gpus=v100-32:2
+#SBATCH --gpus-per-node=2
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=64g
 #SBATCH -t 00:30:00
 #SBATCH -o slurm-%x-%j.out
 #
 # Multi-GPU correctness: run one multi-GPU binary and compare its output with the CPU reference.
 #
 # Submit from the repo root:
-#   BIN=bin/mgpu_table_nccl CFG=tiny sbatch -A <account> scripts/psc/mgpu_check.sbatch
-#   BIN=bin/mgpu_table_nccl CFG=small BIN_ARGS="0.25" sbatch -A <account> --gpus=v100-32:4 scripts/psc/mgpu_check.sbatch
+#   BIN=bin/mgpu_table_nccl CFG=tiny sbatch -A <account> scripts/ncsa/mgpu_check.sbatch
+#   BIN=bin/mgpu_table_nccl CFG=small BIN_ARGS="0.25" sbatch -A <account> --gpus-per-node=4 scripts/ncsa/mgpu_check.sbatch
 #
 #   BIN          the binary to run (default bin/mgpu_table_nccl). Built with `make $BIN`, so it needs a Makefile target.
 #   CFG          config name under configs/ (default tiny). tiny, small and medium traces are generated if missing.
@@ -23,7 +25,7 @@
 
 set -u
 cd "${SLURM_SUBMIT_DIR:-.}"
-. scripts/psc/env.sh
+. scripts/ncsa/env.sh
 
 BIN=${BIN:-bin/mgpu_table_nccl}
 CFG=${CFG:-tiny}

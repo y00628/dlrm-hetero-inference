@@ -1,5 +1,5 @@
 # GHC (RTX 2080): make
-# PSC (V100):     make ARCH=sm_70
+# NCSA Delta:     make ARCH=sm_80 (A100), sm_86 (A40), sm_90 (H200)
 
 CXX ?= g++
 NVCC ?= nvcc
