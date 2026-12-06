@@ -1,16 +1,20 @@
 #!/bin/bash
 #SBATCH -J dlrm-a2a
-#SBATCH -p GPU
+#SBATCH -p gpuA100x8
 #SBATCH -N 1
-#SBATCH --gpus=v100-32:8
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=32
+#SBATCH --gpus-per-node=8
+#SBATCH --gpu-bind=none
+#SBATCH --mem=128g
 #SBATCH -t 00:20:00
 #SBATCH -o slurm-%x-%j.out
 #
-# NCCL all-to-all bandwidth for K = 2, 4, 8 and the V100 embedding gather bandwidth, for r = gather / all-to-all.
+# NCCL all-to-all bandwidth for K = 2, 4, 8 and the A100 embedding gather bandwidth, for r = gather / all-to-all.
 #
 # Submit from the repo root:
-#   sbatch -A <account> scripts/psc/bench_alltoall.sbatch                                      # whole node, K = 2 4 8
-#   KS="2 4" sbatch -A <account> -p GPU-shared --gpus=v100-32:4 scripts/psc/bench_alltoall.sbatch
+#   sbatch -A <account> scripts/ncsa/bench_alltoall.sbatch                                              # 8 GPUs, K = 2 4 8
+#   KS="2 4" sbatch -A <account> -p gpuA100x4 --gpus-per-node=4 scripts/ncsa/bench_alltoall.sbatch      # 4 GPUs, K = 2 4
 #
 #   KS    GPU counts (default "2 4 8")
 #   CFGS  configs for the gather bandwidth with gpu_single (default "small")
@@ -19,7 +23,7 @@
 
 set -u
 cd "${SLURM_SUBMIT_DIR:-.}"
-. scripts/psc/env.sh
+. scripts/ncsa/env.sh
 
 KS=${KS:-"2 4 8"}
 CFGS=${CFGS:-small}
@@ -42,7 +46,7 @@ if ! make bin/gpu_single bin/bench_alltoall; then echo "build FAILED (NCCL_HOME=
         cfgfile=configs/$CFG.cfg
         trace_ok "$cfgfile" || "$PY" tools/gen_trace.py "$cfgfile"
         echo "== gather bandwidth: gpu_single $CFG"
-        ./bin/gpu_single "$cfgfile" data/bench_gather_v100.csv | grep -E "gather bandwidth|median"
+        ./bin/gpu_single "$cfgfile" data/bench_gather_a100.csv | grep -E "gather bandwidth|median"
     done
 } 2>&1 | tee "$out"
 

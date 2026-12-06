@@ -1,31 +1,34 @@
 #!/bin/bash
 #SBATCH -J dlrm-mgpu
-#SBATCH -p GPU-shared
+#SBATCH -p gpuA100x4
 #SBATCH -N 1
-#SBATCH --gpus=v100-32:4
+#SBATCH --ntasks-per-node=1
+#SBATCH --gpus-per-node=4
+#SBATCH --gpu-bind=none
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=64g
 #SBATCH -t 00:30:00
 #SBATCH -o slurm-%x-%j.out
 #
 # Multi-GPU correctness: run a multi-GPU binary and compare its output with the CPU reference.
 #
 # Submit from the repo root:
-#   sbatch -A <account> scripts/psc/mgpu_check.sbatch                                   # 4 GPUs, K = 2 and 4
-#   CFGS="tiny small" KS=2 sbatch -A <account> --gpus=v100-32:2 scripts/psc/mgpu_check.sbatch
-#   KS=8 sbatch -A <account> -p GPU --gpus=v100-32:8 scripts/psc/mgpu_check.sbatch     # 8 GPUs: whole node, GPU partition
+#   sbatch -A <account> scripts/ncsa/mgpu_check.sbatch                                       # 4 GPUs, K = 2 and 4
+#   CFGS="tiny small" KS=2 sbatch -A <account> --gpus-per-node=2 scripts/ncsa/mgpu_check.sbatch
+#   KS=8 sbatch -A <account> -p gpuA100x8 --gpus-per-node=8 scripts/ncsa/mgpu_check.sbatch  # 8 GPUs
 #
-#   BIN          binary to run (default bin/mgpu_table_nccl), built with `make $BIN`; NCCL comes from scripts/psc/env.sh
+#   BIN          binary to run (default bin/mgpu_table_nccl), built with `make $BIN`; NCCL comes from scripts/ncsa/env.sh
 #   CFGS         configs under configs/ (default "tiny small meta criteo"). tiny, small and medium traces are
 #                generated if missing; copy meta.trace and criteo.trace into $WORK/traces first, or they are skipped
 #   KS           GPU counts to run, passed as --gpus K (default "2 4"; "all" = every GPU of the job)
 #   BIN_ARGS     extra arguments for the binary (default none)
 #   DUMP_PREFIX  the binary writes data/<DUMP_PREFIX>_<cfg>_b{0,1}_{pooled,ctr}.bin (default: the binary's name)
 #
-# Exit code is 0 only if every comparison passed. Jobs with fewer than 8 GPUs go to GPU-shared (charged per GPU);
-# the GPU partition always gives, and charges for, a whole 8-GPU node.
+# Exit code is 0 only if every comparison passed.
 
 set -u
 cd "${SLURM_SUBMIT_DIR:-.}"
-. scripts/psc/env.sh
+. scripts/ncsa/env.sh
 
 BIN=${BIN:-bin/mgpu_table_nccl}
 CFGS=${CFGS:-${CFG:-"tiny small meta criteo"}}

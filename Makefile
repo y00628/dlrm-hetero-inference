@@ -1,6 +1,6 @@
 # GHC (RTX 2080): make
-# PSC (V100):     make ARCH=sm_70
-# NCCL engine: make bin/mgpu_table_nccl bin/bench_alltoall ARCH=sm_70 [NCCL_HOME=<dir with include/ and lib/>]
+# NCSA Delta:     make ARCH=sm_80 (A100), sm_86 (A40), sm_90 (H200)
+# NCCL engine:    make bin/mgpu_table_nccl bin/bench_alltoall ARCH=sm_80 [NCCL_HOME=<dir with include/ and lib/>]
 
 CXX ?= g++
 NVCC ?= nvcc
@@ -21,7 +21,7 @@ endif
 CXXFLAGS = -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude
 NVCCFLAGS = -O3 -std=c++17 -arch=$(ARCH) $(NVCC_CCBIN) -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma
 NVLIBS = -lgomp
-CUBLAS = -lcublas
+CUBLAS ?= -lcublas
 
 COMMON = src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp
 GPU_COMMON = src/gpu/embedding.cu
