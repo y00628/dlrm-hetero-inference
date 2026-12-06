@@ -18,6 +18,7 @@
 #   CORR_FRACS   cache fractions for part 1 (default "0 0.25 1.0": all cold, mixed, all hot)
 #   SWEEP_CFGS   configs for part 2 (default "small meta")
 #   SWEEP_FRACS  cache fractions for part 2 (default "0 0.01 0.05 0.1 0.25 0.5 1.0")
+#   WIDE_RS      lookups-in-flight values to test with gpu_tier_zerocopy --wide=R in part 1 (default "4 8 16"; "" skips)
 #   PART         "1", "2" or "all" (default all)
 #   PREPARE      0 to skip prepare_data.sh
 #   PY           python used to generate traces (default /tmp/yosenl-venv/bin/python)
@@ -36,6 +37,7 @@ CORR_FRACS=${CORR_FRACS:-"0 0.25 1.0"}
 SWEEP_CFGS=${SWEEP_CFGS:-"small meta"}
 SWEEP_FRACS=${SWEEP_FRACS:-"0 0.01 0.05 0.1 0.25 0.5 1.0"}
 PART=${PART:-all}
+WIDE_RS=${WIDE_RS-"4 8 16"}
 mkdir -p "$OUT"
 
 pass=0
@@ -175,6 +177,24 @@ if [ "$PART" = all ] || [ "$PART" = 1 ]; then
             else
                 bad "$tag: gpu_tier_zerocopy cache=$f failed (see $d/zc_$f.log)"; tail -4 "$d/zc_$f.log" | sed 's/^/      /'
             fi
+            # the wide kernel adds in the same order, so its output must equal the scalar kernel's bit for bit (tolerance 0)
+            for r in $WIDE_RS; do
+                rm -f zcw_b*_pooled.bin
+                if ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/zcw.csv" --wide=$r > "$d/zcw${r}_$f.log" 2>&1; then
+                    take_dumps zcw "$d/zcw${r}_$f"
+                    for b in 0 1; do
+                        if ./bin/check "$d/zc_${f}_b$b.bin" "$d/zcw${r}_${f}_b$b.bin" 0 > "$OUT/check.out" 2>&1; then
+                            ok "$tag: gpu_tier_zerocopy --wide=$r cache=$f == scalar kernel (batch $b, tolerance 0)"
+                        else
+                            bad "$tag: gpu_tier_zerocopy --wide=$r cache=$f differs from the scalar kernel (batch $b)"; tail -2 "$OUT/check.out" | sed 's/^/      /'
+                        fi
+                    done
+                    chk "$tag: gpu_tier_zerocopy --wide=$r cache=$f == reference (batch 0)" "$d/ref_b0.bin" "$d/zcw${r}_${f}_b0.bin"
+                    chk_ctr "$tag: gpu_tier_zerocopy --wide=$r cache=$f" "$tag" gpu_tier_zerocopy_wide
+                else
+                    bad "$tag: gpu_tier_zerocopy --wide=$r cache=$f failed (see $d/zcw${r}_$f.log)"; tail -4 "$d/zcw${r}_$f.log" | sed 's/^/      /'
+                fi
+            done
         done
     done
     rm -f ref_b*.bin gpu_b*_pooled.bin tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin
@@ -221,6 +241,8 @@ if [ "$PART" = all ] || [ "$PART" = 2 ]; then
             fi
             printf "  zerocopy: "
             try "$d/zc_$f.log" ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" && printf "ok  "
+            printf "  zerocopy wide: "
+            try "$d/zcw_$f.log" ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" --wide && printf "ok  "
             printf "  pool overlap: "
             try "$d/poolov_$f.log" ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/results.csv" --overlap && echo ok
         done
