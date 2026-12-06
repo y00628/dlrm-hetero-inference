@@ -34,7 +34,7 @@ ifeq ($(HAVE_NVCC),)
     endif
 endif
 CPU_TARGETS := bin/trace_info bin/check bin/cpu_ref bin/hot_profile
-GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie
+GPU_TARGETS := bin/gpu_single bin/gpu_tier_pool bin/gpu_tier_zerocopy bin/gpu_e2e bin/bench_pcie bin/bench_gather
 
 ifeq ($(HAVE_NVCC),)
 all: $(CPU_TARGETS)
@@ -80,6 +80,10 @@ bin/gpu_e2e: src/gpu/gpu_e2e.cu $(DENSE) $(GPU_COMMON) $(COMMON) $(HEADERS)
 bin/bench_pcie: src/tools/bench_pcie.cu
 	mkdir -p bin
 	$(NVCC) $(NVCCFLAGS) src/tools/bench_pcie.cu -o $@
+
+bin/bench_gather: src/tools/bench_gather.cu $(GPU_COMMON) $(COMMON) $(HEADERS)
+	mkdir -p bin
+	$(NVCC) $(NVCCFLAGS) src/tools/bench_gather.cu $(GPU_COMMON) $(COMMON) -o $@ $(NVLIBS)
 
 clean:
 	rm -rf bin
