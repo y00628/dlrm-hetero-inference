@@ -118,3 +118,35 @@ void launch_unpack(const UnpackPlan& up, const float* d_recv, float* d_pooled, c
     unpack_kernel<<<blocks, threads, 0, s>>>(d_recv, d_pooled, up.d_off, up.d_stride, up.Br, up.M, up.D);
     CUDA_CHECK(cudaGetLastError());
 }
+
+__global__ void add_kernel(float* out, const float* in, long long n) {
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] += in[i];
+}
+
+void reduce_scatter(ExchangeCtx& ctx, int r, int M, const float* d_partial, float* d_out, cudaStream_t s) {
+    long long count = (long long)ctx.Bs[r] * M * ctx.D;
+#ifdef MGPU_EMUL
+    // all ranks on one GPU: sum every rank's chunk for rank r's samples
+    long long off = (long long)ctx.b0[r] * M * ctx.D;
+    int blocks = (int)((count + 255) / 256);
+    CUDA_CHECK(cudaEventRecord(ctx.lookup_done[r], s));
+    ctx.barrier->wait();
+    CUDA_CHECK(cudaMemsetAsync(d_out, 0, count * sizeof(float), s));
+    for (int p = 0; p < ctx.K; p++) {
+        CUDA_CHECK(cudaStreamWaitEvent(s, ctx.lookup_done[p], 0));
+        add_kernel<<<blocks, 256, 0, s>>>(d_out, ctx.d_send[p] + off, count);
+    }
+    CUDA_CHECK(cudaGetLastError());
+#else
+    NCCL_CHECK(ncclReduceScatter(d_partial, d_out, count, ncclFloat, ncclSum, ctx.comms[r], s));
+#endif
+}
+
+long long rowwise_cross_bytes(const ExchangeCtx& ctx, int M) {
+    long long floats = 0;
+    for (int r = 0; r < ctx.K; r++)
+        for (int p = 0; p < ctx.K; p++)
+            if (p != r) floats += (long long)ctx.Bs[p] * M * ctx.D;
+    return floats * sizeof(float);
+}

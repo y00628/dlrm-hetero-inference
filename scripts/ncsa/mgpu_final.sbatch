@@ -1,0 +1,136 @@
+#!/bin/bash
+#SBATCH -J dlrm-final
+#SBATCH -p gpuA100x8
+#SBATCH -N 1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=32
+#SBATCH --gpus-per-node=8
+#SBATCH --gpu-bind=none
+#SBATCH --mem=128g
+#SBATCH -t 01:30:00
+#SBATCH -o slurm-%x-%j.out
+#
+# The remaining multi-GPU runs in one 8-GPU job:
+#   1. correctness of --rowwise and --serial against cpu_ref                    -> correctness.txt
+#   2. pooling sweep: small with L = 1..64, table-wise at K = 1 4 8              -> lsweep_r<n>.csv
+#   3. table-wise (overlap), table-wise --serial and row-wise at K = 1 2 4 8;
+#      large (49.9 GB, does not fit one GPU) at K = 2 4 8                        -> scaling_r<n>.csv
+#
+# The job does not build (other jobs may be using bin/). On a login node, first:
+#   make ARCH=sm_80 && make ARCH=sm_80 bin/mgpu_table_nccl
+#   GEN_ONLY=1 bash scripts/ncsa/mgpu_final.sbatch        # writes the configs and generates missing traces
+# then submit from the repo root:
+#   sbatch -A <account> scripts/ncsa/mgpu_final.sbatch
+#
+#   CFGS  configs for part 3 (default "small criteo medium meta", large is added); meta.trace and criteo.trace
+#         must be copied into $WORK/traces, or they are skipped
+#   LS    pooling factors for part 2 (default "1 2 4 8 16 32 64")
+#   REPS  repeats (default 3)
+#   OUT   output directory (default results/ncsa/final/job_<id>)
+#
+# Plot part 3 with: python3 tools/plot_scaling.py $OUT (skips the --serial rows)
+
+set -u
+cd "${SLURM_SUBMIT_DIR:-.}"
+. scripts/ncsa/env.sh
+
+CFGS=${CFGS:-"small criteo medium meta"}
+LS=${LS:-"1 2 4 8 16 32 64"}
+REPS=${REPS:-3}
+OUT=${OUT:-results/ncsa/final/job_${SLURM_JOB_ID:-local}}
+CFGDIR=$WORK/cfg
+mkdir -p "$CFGDIR"
+
+# small_L<L>.cfg: small with pooling factor L and its own trace
+for L in $LS; do
+    sed -e "s|^pooling[[:space:]]*=.*|pooling     = $L|" -e "s|^trace_file[[:space:]]*=.*|trace_file  = data/small_L$L.trace|" \
+        configs/small.cfg > "$CFGDIR/small_L$L.cfg"
+done
+
+if [ "${GEN_ONLY:-0}" = 1 ]; then
+    for cfgfile in configs/tiny.cfg configs/small.cfg configs/medium.cfg configs/large.cfg; do
+        trace_ok "$cfgfile" || "$PY" tools/gen_trace.py "$cfgfile"
+    done
+    for L in $LS; do trace_ok "$CFGDIR/small_L$L.cfg" || "$PY" tools/gen_trace.py "$CFGDIR/small_L$L.cfg"; done
+    echo "configs in $CFGDIR, traces in $DATA_DIR"
+    exit 0
+fi
+
+for b in cpu_ref check gpu_e2e mgpu_table_nccl; do
+    [ -x bin/$b ] || { echo "missing bin/$b, build it on the login node first"; exit 1; }
+done
+mkdir -p "$OUT"
+{
+    echo "node: $(hostname), job ${SLURM_JOB_ID:-none}"
+    nvidia-smi --query-gpu=index,name,memory.total --format=csv
+    nvidia-smi topo -m
+} > "$OUT/machine.txt"
+
+# run <cfgfile> <csv> <K> [flags]: one mgpu run, output to run.log, summary line to the slurm log
+run() {
+    # shellcheck disable=SC2086
+    ./bin/mgpu_table_nccl "$1" "$2" --gpus "$3" ${4:-} >> "$OUT/run.log" 2>&1 || echo "FAILED: $1 K=$3 ${4:-}"
+    grep -E "^mgpu_(table|row)_nccl" "$OUT/run.log" | tail -1
+}
+
+pass=0
+fail=0
+chk() {  # chk <label> <ref> <other>
+    if ./bin/check "$2" "$3" > "$OUT/check.out" 2>&1; then
+        echo "PASS: $1" | tee -a "$OUT/correctness.txt"; pass=$((pass + 1))
+    else
+        echo "FAIL: $1" | tee -a "$OUT/correctness.txt"; fail=$((fail + 1))
+    fi
+}
+# check_run <cfg> <K> [flags]: run once and compare the dumps with ref_b*.bin
+check_run() {
+    local impl=mgpu_table_nccl
+    case ${3:-} in *--rowwise*) impl=mgpu_row_nccl ;; esac
+    rm -f data/${impl}_$1_b*.bin
+    run "configs/$1.cfg" "$OUT/check.csv" "$2" "${3:-}"
+    for b in 0 1; do
+        for kind in pooled ctr; do
+            chk "$1 K=$2 ${3:-table} $kind b$b" "ref_b${b}_${kind}.bin" "data/${impl}_$1_b${b}_${kind}.bin"
+        done
+    done
+}
+
+echo "== 1. correctness"
+for c in "tiny:2 4" "small:2 4 8" "criteo:4 8" "large:8"; do
+    name=${c%%:*}
+    Ks=${c#*:}
+    kmax=${Ks##* }
+    trace_ok "configs/$name.cfg" || { echo "skip $name: no trace"; continue; }
+    rm -f ref_b*.bin
+    ./bin/cpu_ref "configs/$name.cfg" "$OUT/ref.csv" > /dev/null || { echo "FAIL: cpu_ref $name"; fail=$((fail + 1)); continue; }
+    for K in $Ks; do check_run "$name" "$K" --rowwise; done
+    check_run "$name" "$kmax" --serial
+    check_run "$name" "$kmax"
+done
+rm -f ref_b*.bin
+echo "correctness: $pass passed, $fail failed" | tee -a "$OUT/correctness.txt"
+
+echo "== 2. pooling sweep"
+for rep in $(seq 1 "$REPS"); do
+    for L in $LS; do
+        cfgfile=$CFGDIR/small_L$L.cfg
+        trace_ok "$cfgfile" || { echo "skip small_L$L: no trace"; continue; }
+        for K in 1 4 8; do run "$cfgfile" "$OUT/lsweep_r$rep.csv" "$K"; done
+    done
+done
+
+echo "== 3. scaling: overlap, serial, row-wise"
+for CFG in $CFGS large; do
+    cfgfile=configs/$CFG.cfg
+    trace_ok "$cfgfile" || { echo "skip $CFG: no trace"; continue; }
+    KS="1 2 4 8"
+    [ "$CFG" = large ] && KS="2 4 8"
+    for rep in $(seq 1 "$REPS"); do
+        csv=$OUT/scaling_r$rep.csv
+        [ "$CFG" != large ] && ./bin/gpu_e2e "$cfgfile" "$csv" >> "$OUT/run.log" 2>&1
+        for K in $KS; do
+            for flags in "" --serial --rowwise; do run "$cfgfile" "$csv" "$K" "$flags"; done
+        done
+    done
+done
+echo "DONE -> $OUT (correctness: $pass passed, $fail failed)"

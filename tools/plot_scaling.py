@@ -32,6 +32,8 @@ def load(res):
     for path in sorted(glob.glob(os.path.join(res, "scaling_r*.csv"))):
         with open(path) as f:
             for row in csv.DictReader(f):
+                if row.get("variant"):  # skip --serial rows; these plots are the default overlapped runs
+                    continue
                 data[(row["impl"], row["config"], int(row["gpus"]), row["stage"])].append(float(row["median_ms"]))
                 batch[row["config"]] = int(row["B"])
     return data, batch

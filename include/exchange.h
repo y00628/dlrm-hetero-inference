@@ -69,3 +69,10 @@ void free_unpack_plan(UnpackPlan& up);
 
 // [peer][Br][M_p][D] -> [Br][M][D], tables in global order.
 void launch_unpack(const UnpackPlan& up, const float* d_recv, float* d_pooled, cudaStream_t s);
+
+// Row-wise: partial sums [B][M][D] on every rank -> d_out [B_r][M][D] summed over ranks.
+// NCCL: ncclReduceScatter (needs B % K == 0). emul: rank r adds every rank's chunk for its samples.
+void reduce_scatter(ExchangeCtx& ctx, int r, int M, const float* d_partial, float* d_out, cudaStream_t s);
+
+// Row-wise bytes sent between different GPUs per batch.
+long long rowwise_cross_bytes(const ExchangeCtx& ctx, int M);
