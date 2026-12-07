@@ -14,6 +14,11 @@ Each point is then the median of the per-run medians, and the error bar spans th
 that only some runs cover uses the runs it has; a single run draws no error bar). The shaded band stays the within-run
 p10 to p90 spread. The gpu_tier_pool --overlap rows (impl gpu_tier_pool_overlap), when present, are drawn as a dashed line.
 
+Wide runs: when <results_dir>/wide/runs/sweep_<config>_r<N>.csv exist (full sweeps made with the wide zero-copy kernel, see
+scripts/ghc/phase1_eval.sh), they replace the files above for that config, so pool, overlap, scalar zero-copy and wide
+zero-copy (impl gpu_tier_zerocopy_wide) all come from the same sessions. The wide kernel is drawn as its own line and is
+the zero-copy series in stage_breakdown.png and in the crossover marker.
+
 Needs matplotlib. Configs are the sweep_*.csv files found in <results_dir>.
 """
 
@@ -31,6 +36,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 # One colour per series, used the same way in every figure (Okabe-Ito, colour-blind safe)
 C_POOL = "#0072B2"
 C_ZC = "#D55E00"
+C_WIDE = "#009E73"
 C_REF = "#555555"
 STAGE_COLORS = {
     "cpu_gather": "#0072B2",
@@ -81,7 +87,10 @@ def load_sweep(paths):
 
 
 def sweep_files(res, cfg):
-    """The committed sweep plus any repeat runs under <res>/runs/."""
+    """Wide-kernel runs under <res>/wide/runs/ if there are any, else the committed sweep plus repeats under <res>/runs/."""
+    wide = sorted(glob.glob(os.path.join(res, "wide", "runs", f"sweep_{cfg}_r*.csv")))
+    if wide:
+        return wide
     paths = [os.path.join(res, f"sweep_{cfg}.csv")]
     paths += sorted(glob.glob(os.path.join(res, "runs", f"sweep_{cfg}_r*.csv")))
     return paths
@@ -143,7 +152,8 @@ def fig_latency(configs, data, out_dir):
         xs = list(range(len(fr)))
         series = (("gpu_tier_pool", C_POOL, "-", "pool (CPU pools cold rows)"),
                   ("gpu_tier_pool_overlap", C_POOL, "--", "pool, batches pipelined (--overlap)"),
-                  ("gpu_tier_zerocopy", C_ZC, "-", "zero-copy (GPU reads host rows)"))
+                  ("gpu_tier_zerocopy", C_ZC, "-", "zero-copy, scalar loads"),
+                  ("gpu_tier_zerocopy_wide", C_WIDE, "-", "zero-copy, wide loads (float4, 8 rows in flight)"))
         for impl, color, ls, name in series:
             keep = [(x, f) for x, f in zip(xs, fr) if has_run(d, impl, f)]
             if not keep:
@@ -161,16 +171,17 @@ def fig_latency(configs, data, out_dir):
             ax.axhline(ref["median"], color=C_REF, linestyle="--", linewidth=1)
             ax.text(xs[0], ref["median"], f"  all tables on GPU: {ref['median']:.2f} ms", color=C_REF, va="bottom",
                     fontsize=8)
-        # crossover: first cache size where zero-copy is at least as fast as pool
+        # crossover: first cache size where zero-copy (the wide kernel if this sweep has it) is at least as fast as pool
+        zc_impl = "gpu_tier_zerocopy_wide" if any(has_run(d, "gpu_tier_zerocopy_wide", f) for f in fr) else "gpu_tier_zerocopy"
         cross = None
         for i, f in enumerate(fr):
-            zc_med = run(d, "gpu_tier_zerocopy", f)["total"]["median"] if has_run(d, "gpu_tier_zerocopy", f) else None
+            zc_med = run(d, zc_impl, f)["total"]["median"] if has_run(d, zc_impl, f) else None
             if zc_med is not None and zc_med <= run(d, "gpu_tier_pool", f)["total"]["median"]:
                 cross = i
                 break
         if cross is not None:
             ax.axvline(cross, color="#999999", linestyle=":", linewidth=1)
-            ax.text(cross, 0.98, " zero-copy wins from here", fontsize=8, color="#555555", va="top",
+            ax.text(cross, 0.98, " wide zero-copy wins from here" if zc_impl.endswith("wide") else " zero-copy wins from here", fontsize=8, color="#555555", va="top",
                     transform=ax.get_xaxis_transform())
         ax.set_xticks(xs)
         ax.set_xticklabels([label(f) for f in fr])
@@ -181,9 +192,9 @@ def fig_latency(configs, data, out_dir):
         ax.grid(axis="y", alpha=0.25)
         ax.spines[["top", "right"]].set_visible(False)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, fontsize=9, loc="upper center", ncol=len(labels),
-               bbox_to_anchor=(0.5, 0.97))
-    fig.suptitle("Tiered embedding lookup, full model (median; band = p10 to p90 within a run; bars = min to max over runs)", y=1.05)
+    fig.legend(handles, labels, frameon=False, fontsize=9, loc="upper center", ncol=min(len(labels), 3),
+               bbox_to_anchor=(0.5, 0.99))
+    fig.suptitle("Tiered embedding lookup, full model (median; band = p10 to p90 within a run; bars = min to max over runs)", y=1.12)
     fig.tight_layout()
     p = os.path.join(out_dir, "latency_vs_cache.png")
     fig.savefig(p, dpi=200, bbox_inches="tight")
@@ -199,7 +210,10 @@ def fig_breakdown(configs, data, out_dir):
         d = data[cfg]
         fr = fractions(d)
         xs = list(range(len(fr)))
-        for ri, (impl, name) in enumerate((("gpu_tier_pool", "pool"), ("gpu_tier_zerocopy", "zero-copy"))):
+        zc_impl, zc_name = (("gpu_tier_zerocopy_wide", "zero-copy (wide)")
+                            if all(has_run(d, "gpu_tier_zerocopy_wide", f) for f in fr)
+                            else ("gpu_tier_zerocopy", "zero-copy"))
+        for ri, (impl, name) in enumerate((("gpu_tier_pool", "pool"), (zc_impl, zc_name))):
             ax = axes[ri][ci]
             stages = [run(d, impl, f) for f in fr]
             parts = []
