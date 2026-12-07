@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Parameter sweeps on GHC: how the pool vs zero-copy crossover moves with skew, pooling factor, batch size and MLP
 # width. Each variant is a copy of a base config with one knob changed; it gets its own synthetic trace, its own hot
-# list, and runs gpu_e2e (all on GPU), gpu_tier_pool, gpu_tier_pool --overlap and gpu_tier_zerocopy at a few cache
-# fractions, timing only batches that were not used to rank the hot list (HOLDOUT_FRAC=0.5).
+# list, and runs gpu_e2e (all on GPU), gpu_tier_pool, gpu_tier_pool --overlap, gpu_tier_zerocopy and
+# gpu_tier_zerocopy --wide at a few cache fractions, timing only batches that were not used to rank the hot list (HOLDOUT_FRAC=0.5).
 #
 #   scripts/ghc/param_sweep.sh
 #
@@ -18,6 +18,12 @@
 #   OUT          output directory (default $WORK/params)
 #   REPO_OUT     where the per-variant CSVs and the summary are copied (default results/gpu_e2e/params)
 #   KEEP_TRACES  1 to keep each variant's trace (default 0: deleted after the variant, they are 0.1 to 0.5 GB each)
+#   WIDE         1 to also run gpu_tier_zerocopy --wide (default 1; impl gpu_tier_zerocopy_wide in the CSV)
+#
+# Repeats: one invocation is one run. For three runs give each its own directories, for example
+#   for r in 1 2 3; do OUT=/tmp/yosenl-data/params_wide_r$r REPO_OUT=results/gpu_e2e/params_wide/r$r scripts/ghc/param_sweep.sh; done
+# then summarise with scripts/ghc/param_summary.py --runs results/gpu_e2e/params_wide and plot with tools/plot_params.py
+# results/gpu_e2e/params_wide.
 #
 # Variants run one at a time and a failure in one is reported and skipped. Nothing is overwritten in results/gpu_e2e
 # outside REPO_OUT. Needs the base config's own trace NOT to exist: every variant generates its own.
@@ -81,9 +87,14 @@ run_variant() {
         ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/results.csv" > "$d/pool_$f.log" 2>&1 \
             && printf "pool %s  " "$(grep -o 'hit rate [0-9.]*' "$d/pool_$f.log" | head -1)" || printf "pool FAILED  "
         ./bin/gpu_tier_pool "$cfg" "$f" "$d/hot" "$d/results.csv" --overlap > "$d/poolov_$f.log" 2>&1 && printf "overlap ok  " || printf "overlap FAILED  "
-        ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" > "$d/zc_$f.log" 2>&1 && echo "zerocopy ok" || echo "zerocopy FAILED"
+        ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" > "$d/zc_$f.log" 2>&1 && printf "zerocopy ok  " || printf "zerocopy FAILED  "
+        if [ "${WIDE:-1}" = 1 ]; then
+            ./bin/gpu_tier_zerocopy "$cfg" "$f" "$d/hot" "$d/results.csv" --wide > "$d/zcw_$f.log" 2>&1 && echo "wide ok" || echo "wide FAILED"
+        else
+            echo
+        fi
     done
-    rm -f tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin gpu_b*_pooled.bin
+    rm -f tier_b*_pooled.bin tierov_b*_pooled.bin zc_b*_pooled.bin zcw_b*_pooled.bin gpu_b*_pooled.bin
     [ "$KEEP_TRACES" = 1 ] || rm -f "$trace"
     [ -f "$d/results.csv" ] && cp "$d/results.csv" "$REPO_OUT/sweep_$name.csv"
     cp "$d/hot_profile.txt" "$REPO_OUT/hot_profile_$name.txt" 2> /dev/null
