@@ -1,0 +1,10 @@
+config pool_L64: M=8 total rows=8000000 (2.048 GB at D=64)
+trace: 60 batches; profiled on the first 30 (31457280 lookups), hold-out 30 batches (31457280 lookups)
+rows seen while profiling: 4047630 of 8000000 (50.6%); wrote 8000000 entries to /tmp/yosenl-data/params_wide_r1/pool_L64/hot
+
+     cache  rows cached        GB hit in-sample hit hold-out
+        5%       400000     0.102        0.798        0.785
+       25%      2000000     0.512        0.935        0.882
+       50%      4000000     1.024        0.998        0.931
+
+(a cache larger than the file holds only the listed rows, same as gpu_tier_pool would load it)
