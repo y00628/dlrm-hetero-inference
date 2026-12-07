@@ -1,6 +1,6 @@
 # Project checklist
 
-Last updated: Dec 6. `origin/main` is at 555f4ab (PR #18: NCSA Delta scripts). Owners follow the revised schedule (below), not the old PLAN.md.
+Last updated: Dec 6. `origin/main` is at d3d24d5 (PR #23: wide-kernel sweeps and figures). Owners follow the revised schedule (below), not the old PLAN.md.
 `[x]` done, `[~]` partly done or untested, `[ ]` not started, `[?]` status unknown, confirm with Louis.
 
 ## Deadlines
@@ -19,15 +19,15 @@ Last updated: Dec 6. `origin/main` is at 555f4ab (PR #18: NCSA Delta scripts). O
 Louis
 - [x] Config parsing, hash-based init (`init.h`), timer, results CSV writer, checker
 - [x] Zipf trace generator (`tools/gen_trace.py`)
-- [~] Makefile: `ARCH` flag done; no `mgpu` NCCL target yet (Louis is working on NCCL)
-- [~] Interfaces in `include/`: `embedding.h` and `dense.h` exist (dense written by Yosen); no exchange-layer interface yet
+- [x] Makefile: `ARCH` flag, emulated and NCCL multi-GPU targets (PR #20)
+- [x] Interfaces in `include/`: `embedding.h`, `dense.h` (written by Yosen), `exchange.h`, `shard.h`
 - [?] CSV `bytes` column (PLAN.md wanted it; `timing.h` does not write it; only `mean_ms` was added)
 
 Yosen
 - [x] CPU reference `src/ref/cpu_ref.cpp` (OpenMP + AVX2), `scripts/ghc/verify.sh` 12/12 on `ghc39`
 - [x] Data converters: Criteo (1TB click logs slice), Meta (`fbgemm_t856_bs65536_0.pt`, 8 tables), `--keep-ids` option in `convert_meta.py` (merged, not yet run on the full Meta file)
 - [~] `convert_mlperf.py` written, tested on synthetic npz only; skipped (the real set is ~163 GB)
-- [ ] NVIDIA DLRM baseline: environment and first run (listed under Louis in the revised schedule; fallback `facebookresearch/dlrm`)
+- [~] PyTorch DLRM baseline: `tools/pytorch_dlrm.py` and `scripts/ncsa/baseline.sbatch` written (CPU path tested on a tiny trace); GPU path and Delta run not done. It is a stock-PyTorch reimplementation of the reference model, not NVIDIA's repo code
 
 Both
 - [?] NCSA Delta allocation: account string, allowed partitions and GPU types, and whether the allocation is active
@@ -47,20 +47,20 @@ Yosen
 - [x] Dense stage in both tiered paths; end-to-end CTR matches `cpu_ref` (tiny, small, medium_fit)
 - [x] Hold-out timing (hot list ranked on the first half, timed on the second), `mean_ms` column, 35% and 75% sweep points
 - [x] CPU baseline numbers (`results/cpu_baseline/summary.txt`)
-- [x] Random-row gather microbenchmark `bin/bench_gather`: random 256 B rows reach 7.96 GB/s with the production kernel and 11.84 GB/s with a wide float4 gather, against 12.9 GB/s streaming (`results/gpu_e2e/bench_gather.txt`)
+- [x] Random-row gather microbenchmark `bin/bench_gather`: random 256 B rows from host memory reach 6.30 GB/s with the production scalar zero-copy kernel and 12.4 GB/s with the wide kernel (R=4, 8, 16), against 12.9 GB/s streaming (`results/gpu_e2e/bench_gather_zc.txt`)
 
 Both
-- [x] Correctness of all paths against the reference, pooled embeddings and CTR: 92 passed on tiny + small (`scripts/ghc/phase1_eval.sh`), `medium_fit` 12 of 12
+- [x] Correctness of all paths against the reference, pooled embeddings and CTR: 182 passed on tiny + small including the wide kernel (`scripts/ghc/phase1_eval.sh`), `medium_fit` 91 passed, 0 failed (logs not committed)
 - [x] Milestone report page (past)
 
 Gate: met.
 
 ## Phase 2: multi-GPU
-- [~] Table-wise sharding with NCCL all-to-all (Louis, in progress; nothing on the remote yet)
+- [~] Table-wise sharding with NCCL all-to-all (Louis; merged in PR #20, emulated and NCCL targets; not yet run by Yosen)
 - [ ] 2-GPU run, 4-GPU run, r = GPU gather vs all-to-all bandwidth (Louis)
-- [ ] Multi-GPU correctness checks vs `cpu_ref` (Yosen; blocked on Louis's code; `scripts/ncsa/mgpu_check.sbatch` is ready, never run)
+- [ ] Multi-GPU correctness checks vs `cpu_ref` (Yosen; Louis's code is on main, so unblocked: `scripts/ghc/mgpu_eval.sh` on GHC, `scripts/ncsa/mgpu_check.sbatch` on Delta, neither run)
 - [ ] First Delta job: `scripts/ncsa/phase1.sbatch` (never run; names unverified)
-- [ ] NVIDIA DLRM baseline on Delta
+- [ ] PyTorch DLRM baseline: GPU path on ghc39, then `scripts/ncsa/baseline.sbatch` on Delta
 
 ## Phase 3: overlap, sweeps, sharding
 Yosen
@@ -68,9 +68,10 @@ Yosen
 - [x] Cache-size sweeps: `small`, `meta`, `medium_fit` (`results/gpu_e2e/sweep_*.csv`); `medium_fit` (26 tables x 1M rows, 6.66 GB) emulates oversubscription; three runs at 10/25/35% (`results/gpu_e2e/runs/`)
 - [x] Parameter sweeps on `small` at cache 5/25/50% (skew, pooling factor, batch size, MLP width; `results/gpu_e2e/params/`)
 - [x] Plots with error bars and the overlap line; crossover vs hit rate (`tools/plot_results.py`, `tools/plot_params.py`, `results/plots/`)
-- [ ] Parameter sweeps with 3 repeats, and on `medium_fit` / `meta`
-- [ ] `meta` with `--overlap` and 3 repeats (needs the raw `.pt.gz` copied back to ghc39)
-- [ ] Wide-load (several rows in flight) zero-copy kernel in `gpu_tier_zerocopy`, then rerun the sweeps
+- [x] Parameter sweeps on `small` rerun with the wide kernel, three runs (`results/gpu_e2e/params_wide/`): crossover hit rate moves to about 0.2-0.4
+- [ ] Parameter sweeps on `medium_fit` / `meta`
+- [ ] `meta` with `--overlap --wide` and 3 repeats (needs the raw `.pt.gz` copied back to ghc39)
+- [x] Wide-load (float4, R rows in flight) zero-copy kernel in `gpu_tier_zerocopy --wide`: bit-identical to scalar; 1.6-2.1x faster end to end; wide sweeps on `small` and `medium_fit`, three runs, cache 0-50% (`results/gpu_e2e/wide/runs/`); pool vs zero-copy now crosses at about 1% cache
 - [ ] Pipelined zero-copy (optional)
 - [ ] Real oversubscribed run on Delta with `configs/large.cfg` (49.9 GB, larger than one A100)
 - [ ] `bench_pcie` and `bench_gather` on Delta
@@ -85,15 +86,15 @@ Louis
 - [ ] Final report (Dec 10), poster (Dec 11)
 
 ## Scripts
-- `scripts/ghc/` (GHC): `env.sh` (venv, `data/` symlink, `trace_ok`), `prepare_data.sh`, `verify.sh`, `experiments.sh` + `summarize.py` (CPU baseline), `phase1_eval.sh` + `phase1_summary.py` (correctness and cache-size sweep), `param_sweep.sh` + `param_summary.py` (parameter sweeps). `phase1_eval.sh` takes `SWEEP_CFGS`, `SWEEP_FRACS`, `REPO_OUT`, `PART`; it writes to `$WORK/phase1` and copies the summary into `REPO_OUT` (default `results/gpu`).
-- `scripts/ncsa/` (Delta, never run): `env.sh`, `phase1.sbatch`, `mgpu_check.sbatch`.
+- `scripts/ghc/` (GHC): `env.sh` (venv, `data/` symlink, `trace_ok`), `prepare_data.sh`, `verify.sh`, `experiments.sh` + `summarize.py` (CPU baseline), `phase1_eval.sh` + `phase1_summary.py` (correctness and cache-size sweep), `param_sweep.sh` + `param_summary.py` (parameter sweeps; both take repeat runs, `--runs`). `phase1_eval.sh` takes `SWEEP_CFGS`, `SWEEP_FRACS`, `REPO_OUT`, `PART`; it writes to `$WORK/phase1` and copies the summary into `REPO_OUT` (default `results/gpu`).
+- `scripts/ncsa/` (Delta, never run): `env.sh`, `phase1.sbatch`, `baseline.sbatch`, `mgpu_check.sbatch`, `mgpu_scaling.sbatch`, `bench_alltoall.sbatch`.
 - Known limits: the results CSV records only the first table's pooling factor in the `L` column. Never run `gen_trace.py` on `meta` or `criteo` (it overwrites the real trace with a synthetic one).
 
 ## Notes
 - GHC has a 16 GiB address-space limit (`ulimit -v`). CUDA, cuBLAS and GPU allocations count against it, which is why `medium` (10 GB) does not run on GHC and `medium_fit` is sized as it is.
 - Tiny CTR values only span 0.44-0.55 (small random weights), so the CTR check is weak. Always compare the `pooled` dumps too.
 - Trace layout, output dump names and the 1e-4 tolerance are fixed in README.md; do not change them without telling the other person.
-- Every GPU number is a single run except the three `medium_fit` repeats. Zero-copy varies about +-15% between runs on some points.
+- The wide sweeps (`small`, `medium_fit`) and the wide parameter sweeps have three runs; `meta` and the scalar-kernel results are single runs (three for `medium_fit`). Zero-copy varies about +-15% between runs on some points.
 
 ## To ask Louis
 - Status of the 2-GPU table-wise sharding: is anything pushed, and by when is a correctness run possible?
