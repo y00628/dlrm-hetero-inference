@@ -1,0 +1,10 @@
+config batch_B1024: M=8 total rows=8000000 (2.048 GB at D=64)
+trace: 60 batches; profiled on the first 30 (7864320 lookups), hold-out 30 batches (7864320 lookups)
+rows seen while profiling: 1716217 of 8000000 (21.5%); wrote 8000000 entries to /tmp/yosenl-data/params_wide_r3/batch_B1024/hot
+
+     cache  rows cached        GB hit in-sample hit hold-out
+        5%       400000     0.102        0.816        0.767
+       25%      2000000     0.512        1.000        0.856
+       50%      4000000     1.024        1.000        0.904
+
+(a cache larger than the file holds only the listed rows, same as gpu_tier_pool would load it)

@@ -1,0 +1,10 @@
+config pool_L8: M=8 total rows=8000000 (2.048 GB at D=64)
+trace: 60 batches; profiled on the first 30 (3932160 lookups), hold-out 30 batches (3932160 lookups)
+rows seen while profiling: 1041469 of 8000000 (13.0%); wrote 8000000 entries to /tmp/yosenl-data/params_wide_r3/pool_L8/hot
+
+     cache  rows cached        GB hit in-sample hit hold-out
+        5%       400000     0.102        0.837        0.747
+       25%      2000000     0.512        1.000        0.830
+       50%      4000000     1.024        1.000        0.886
+
+(a cache larger than the file holds only the listed rows, same as gpu_tier_pool would load it)
