@@ -26,6 +26,12 @@
 #         must be copied into $WORK/traces, or they are skipped
 #   LS    pooling factors for part 2 (default "1 2 4 8 16 32 64")
 #   REPS  repeats (default 3)
+#   PARTS which parts to run (default "1 2 3"). All three need roughly 240 mgpu runs at REPS=3, so if one job does not
+#         fit the time limit, split it: PARTS="1 2" for correctness and the pooling sweep, PARTS=3 for scaling. To
+#         split part 3 further, use CFGS (large is added to it unless it is already listed; NOLARGE=1 leaves it out).
+#         The large runs (the Q3 data) alone: PARTS=3 CFGS=large. Several jobs can share one OUT: results are appended
+#         to the same scaling_r<n>.csv and run.log, so do not repeat a config that an earlier job already finished.
+#         Raise the limit on the command line if needed: sbatch -t 03:00:00 ...
 #   OUT   output directory (default results/ncsa/final/job_<id>)
 #
 # Plot part 3 with: python3 tools/plot_scaling.py $OUT (skips the --serial rows)
@@ -37,6 +43,8 @@ cd "${SLURM_SUBMIT_DIR:-.}"
 CFGS=${CFGS:-"small criteo medium meta"}
 LS=${LS:-"1 2 4 8 16 32 64"}
 REPS=${REPS:-3}
+PARTS=${PARTS:-"1 2 3"}
+want() { case " $PARTS " in *" $1 "*) return 0 ;; esac; return 1; }
 OUT=${OUT:-results/ncsa/final/job_${SLURM_JOB_ID:-local}}
 CFGDIR=$WORK/cfg
 mkdir -p "$CFGDIR"
@@ -96,6 +104,7 @@ check_run() {
 }
 
 echo "== 1. correctness"
+if want 1; then
 for c in "tiny:2 4" "small:2 4 8" "criteo:4 8" "large:8"; do
     name=${c%%:*}
     Ks=${c#*:}
@@ -109,8 +118,10 @@ for c in "tiny:2 4" "small:2 4 8" "criteo:4 8" "large:8"; do
 done
 rm -f ref_b*.bin
 echo "correctness: $pass passed, $fail failed" | tee -a "$OUT/correctness.txt"
+fi
 
 echo "== 2. pooling sweep"
+if want 2; then
 for rep in $(seq 1 "$REPS"); do
     for L in $LS; do
         cfgfile=$CFGDIR/small_L$L.cfg
@@ -118,9 +129,14 @@ for rep in $(seq 1 "$REPS"); do
         for K in 1 4 8; do run "$cfgfile" "$OUT/lsweep_r$rep.csv" "$K"; done
     done
 done
+fi
 
 echo "== 3. scaling: overlap, serial, row-wise"
-for CFG in $CFGS large; do
+LARGE=large
+[ "${NOLARGE:-0}" = 1 ] && LARGE=""
+case " $CFGS " in *" large "*) LARGE="" ;; esac  # large named in CFGS: do not run it twice
+if want 3; then
+for CFG in $CFGS $LARGE; do
     cfgfile=configs/$CFG.cfg
     trace_ok "$cfgfile" || { echo "skip $CFG: no trace"; continue; }
     KS="1 2 4 8"
@@ -133,4 +149,5 @@ for CFG in $CFGS large; do
         done
     done
 done
+fi
 echo "DONE -> $OUT (correctness: $pass passed, $fail failed)"

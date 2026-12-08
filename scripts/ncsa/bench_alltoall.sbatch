@@ -51,5 +51,6 @@ if ! make bin/gpu_single bin/bench_alltoall; then echo "build FAILED (NCCL_HOME=
 } 2>&1 | tee "$out"
 
 # r at the peak all-to-all bandwidth; for r at the engine's real message size, read the tables above
-gather=$(awk '/gather bandwidth/ {print $3; exit}' "$out")
+# (anchored: the "== gather bandwidth: gpu_single small" header line also contains the words, and its $3 is not a number)
+gather=$(awk '/^gather bandwidth:/ {print $3; exit}' "$out")
 awk -v g="$gather" '/peak busbw/ {printf "r (gather %s GB/s / all-to-all) at %s: %.1f\n", g, $1, g / $4}' "$out" | tee -a "$out"
