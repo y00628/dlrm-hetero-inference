@@ -1,0 +1,7 @@
+impl,variant,config,gpus,B,alpha,L,D,mlp_top,stage,median_ms,p10_ms,p90_ms,mean_ms
+mgpu_table_nccl,,medium,2,2048,1,32,64,415-512-256-1,dense_bot,0.0849,0.0841,0.0857,0.0853
+mgpu_table_nccl,,medium,2,2048,1,32,64,415-512-256-1,exchange,0.1568,0.1357,0.1767,0.1574
+mgpu_table_nccl,,medium,2,2048,1,32,64,415-512-256-1,h2d,0.4790,0.4734,0.5050,0.4851
+mgpu_table_nccl,,medium,2,2048,1,32,64,415-512-256-1,interact_top,0.1503,0.1463,0.1512,0.1495
+mgpu_table_nccl,,medium,2,2048,1,32,64,415-512-256-1,lookup,0.1566,0.1547,0.1599,0.1568
+mgpu_table_nccl,,medium,2,2048,1,32,64,415-512-256-1,total,0.9698,0.9580,0.9941,0.9749

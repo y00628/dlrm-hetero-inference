@@ -1,0 +1,312 @@
+== small rep 1
+tables: 2.05 GB on GPU
+small: median 1.32 ms/batch (B=2048) -> 1557355 samples/s
+mgpu_table_nccl small K=1: median 0.54 ms/batch (B=2048) -> 3807909 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 8 tables, 2048 samples, lookup 0.112 ms, exchange 0.026 ms
+mgpu_table_nccl small K=2: median 1.20 ms/batch (B=2048) -> 1704196 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.074 ms, exchange 0.059 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.079 ms, exchange 0.491 ms
+mgpu_table_nccl small K=4: median 0.56 ms/batch (B=2048) -> 3667779 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.039 ms, exchange 0.043 ms
+  rank 1: 2 tables, 512 samples, lookup 0.039 ms, exchange 0.285 ms
+  rank 2: 2 tables, 512 samples, lookup 0.033 ms, exchange 0.266 ms
+  rank 3: 2 tables, 512 samples, lookup 0.039 ms, exchange 0.263 ms
+mgpu_table_nccl small K=8: median 0.76 ms/batch (B=2048) -> 2700148 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.066 ms
+  rank 1: 1 tables, 256 samples, lookup 0.036 ms, exchange 0.107 ms
+  rank 2: 1 tables, 256 samples, lookup 0.032 ms, exchange 0.059 ms
+  rank 3: 1 tables, 256 samples, lookup 0.042 ms, exchange 0.066 ms
+  rank 4: 1 tables, 256 samples, lookup 0.042 ms, exchange 0.280 ms
+  rank 5: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.346 ms
+  rank 6: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.383 ms
+  rank 7: 1 tables, 256 samples, lookup 0.036 ms, exchange 0.368 ms
+== small rep 2
+tables: 2.05 GB on GPU
+small: median 1.32 ms/batch (B=2048) -> 1555944 samples/s
+mgpu_table_nccl small K=1: median 0.65 ms/batch (B=2048) -> 3137870 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 8 tables, 2048 samples, lookup 0.110 ms, exchange 0.026 ms
+mgpu_table_nccl small K=2: median 1.22 ms/batch (B=2048) -> 1678655 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.074 ms, exchange 0.048 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.101 ms, exchange 0.115 ms
+mgpu_table_nccl small K=4: median 0.94 ms/batch (B=2048) -> 2172901 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.057 ms, exchange 0.120 ms
+  rank 1: 2 tables, 512 samples, lookup 0.042 ms, exchange 0.043 ms
+  rank 2: 2 tables, 512 samples, lookup 0.039 ms, exchange 0.498 ms
+  rank 3: 2 tables, 512 samples, lookup 0.040 ms, exchange 0.092 ms
+mgpu_table_nccl small K=8: median 0.59 ms/batch (B=2048) -> 3473630 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.036 ms, exchange 0.096 ms
+  rank 1: 1 tables, 256 samples, lookup 0.038 ms, exchange 0.094 ms
+  rank 2: 1 tables, 256 samples, lookup 0.030 ms, exchange 0.041 ms
+  rank 3: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.198 ms
+  rank 4: 1 tables, 256 samples, lookup 0.034 ms, exchange 0.061 ms
+  rank 5: 1 tables, 256 samples, lookup 0.031 ms, exchange 0.349 ms
+  rank 6: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.346 ms
+  rank 7: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.323 ms
+== small rep 3
+tables: 2.05 GB on GPU
+small: median 0.86 ms/batch (B=2048) -> 2372287 samples/s
+mgpu_table_nccl small K=1: median 0.53 ms/batch (B=2048) -> 3838944 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 8 tables, 2048 samples, lookup 0.111 ms, exchange 0.026 ms
+mgpu_table_nccl small K=2: median 1.51 ms/batch (B=2048) -> 1354752 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.073 ms, exchange 0.058 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.073 ms, exchange 0.854 ms
+mgpu_table_nccl small K=4: median 1.35 ms/batch (B=2048) -> 1516288 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.040 ms, exchange 0.053 ms
+  rank 1: 2 tables, 512 samples, lookup 0.046 ms, exchange 0.604 ms
+  rank 2: 2 tables, 512 samples, lookup 0.035 ms, exchange 0.059 ms
+  rank 3: 2 tables, 512 samples, lookup 0.041 ms, exchange 0.554 ms
+mgpu_table_nccl small K=8: median 0.66 ms/batch (B=2048) -> 3094506 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.038 ms, exchange 0.141 ms
+  rank 1: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.169 ms
+  rank 2: 1 tables, 256 samples, lookup 0.031 ms, exchange 0.150 ms
+  rank 3: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.170 ms
+  rank 4: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.109 ms
+  rank 5: 1 tables, 256 samples, lookup 0.030 ms, exchange 0.097 ms
+  rank 6: 1 tables, 256 samples, lookup 0.038 ms, exchange 0.077 ms
+  rank 7: 1 tables, 256 samples, lookup 0.034 ms, exchange 0.049 ms
+== criteo rep 1
+tables: 0.06 GB on GPU
+criteo: median 0.48 ms/batch (B=2048) -> 4238709 samples/s
+mgpu_table_nccl criteo K=1: median 0.45 ms/batch (B=2048) -> 4562639 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 2048 samples, lookup 0.043 ms, exchange 0.061 ms
+mgpu_table_nccl criteo K=2: median 0.38 ms/batch (B=2048) -> 5356082 samples/s
+  exchange: 6.82 MB/batch across GPUs
+  rank 0: 13 tables, 1024 samples, lookup 0.034 ms, exchange 0.077 ms
+  rank 1: 13 tables, 1024 samples, lookup 0.034 ms, exchange 0.097 ms
+mgpu_table_nccl criteo K=4: median 0.31 ms/batch (B=2048) -> 6620461 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.015 ms, exchange 0.090 ms
+  rank 1: 7 tables, 512 samples, lookup 0.015 ms, exchange 0.099 ms
+  rank 2: 6 tables, 512 samples, lookup 0.012 ms, exchange 0.068 ms
+  rank 3: 6 tables, 512 samples, lookup 0.021 ms, exchange 0.058 ms
+mgpu_table_nccl criteo K=8: median 0.27 ms/batch (B=2048) -> 7587405 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.016 ms, exchange 0.067 ms
+  rank 1: 4 tables, 256 samples, lookup 0.016 ms, exchange 0.061 ms
+  rank 2: 3 tables, 256 samples, lookup 0.009 ms, exchange 0.071 ms
+  rank 3: 3 tables, 256 samples, lookup 0.016 ms, exchange 0.062 ms
+  rank 4: 3 tables, 256 samples, lookup 0.016 ms, exchange 0.063 ms
+  rank 5: 3 tables, 256 samples, lookup 0.009 ms, exchange 0.075 ms
+  rank 6: 3 tables, 256 samples, lookup 0.015 ms, exchange 0.062 ms
+  rank 7: 3 tables, 256 samples, lookup 0.012 ms, exchange 0.072 ms
+== criteo rep 2
+tables: 0.06 GB on GPU
+criteo: median 0.48 ms/batch (B=2048) -> 4243812 samples/s
+mgpu_table_nccl criteo K=1: median 0.45 ms/batch (B=2048) -> 4583820 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 2048 samples, lookup 0.044 ms, exchange 0.062 ms
+mgpu_table_nccl criteo K=2: median 0.38 ms/batch (B=2048) -> 5334834 samples/s
+  exchange: 6.82 MB/batch across GPUs
+  rank 0: 13 tables, 1024 samples, lookup 0.033 ms, exchange 0.093 ms
+  rank 1: 13 tables, 1024 samples, lookup 0.032 ms, exchange 0.079 ms
+mgpu_table_nccl criteo K=4: median 0.31 ms/batch (B=2048) -> 6575737 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.015 ms, exchange 0.097 ms
+  rank 1: 7 tables, 512 samples, lookup 0.015 ms, exchange 0.102 ms
+  rank 2: 6 tables, 512 samples, lookup 0.012 ms, exchange 0.070 ms
+  rank 3: 6 tables, 512 samples, lookup 0.014 ms, exchange 0.055 ms
+mgpu_table_nccl criteo K=8: median 0.33 ms/batch (B=2048) -> 6115971 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.013 ms, exchange 0.073 ms
+  rank 1: 4 tables, 256 samples, lookup 0.016 ms, exchange 0.078 ms
+  rank 2: 3 tables, 256 samples, lookup 0.009 ms, exchange 0.046 ms
+  rank 3: 3 tables, 256 samples, lookup 0.012 ms, exchange 0.071 ms
+  rank 4: 3 tables, 256 samples, lookup 0.013 ms, exchange 0.126 ms
+  rank 5: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.121 ms
+  rank 6: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.098 ms
+  rank 7: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.102 ms
+== criteo rep 3
+tables: 0.06 GB on GPU
+criteo: median 0.48 ms/batch (B=2048) -> 4254055 samples/s
+mgpu_table_nccl criteo K=1: median 0.44 ms/batch (B=2048) -> 4618719 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 2048 samples, lookup 0.045 ms, exchange 0.061 ms
+mgpu_table_nccl criteo K=2: median 0.38 ms/batch (B=2048) -> 5337893 samples/s
+  exchange: 6.82 MB/batch across GPUs
+  rank 0: 13 tables, 1024 samples, lookup 0.035 ms, exchange 0.096 ms
+  rank 1: 13 tables, 1024 samples, lookup 0.033 ms, exchange 0.079 ms
+mgpu_table_nccl criteo K=4: median 0.38 ms/batch (B=2048) -> 5436990 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.016 ms, exchange 0.139 ms
+  rank 1: 7 tables, 512 samples, lookup 0.016 ms, exchange 0.150 ms
+  rank 2: 6 tables, 512 samples, lookup 0.017 ms, exchange 0.146 ms
+  rank 3: 6 tables, 512 samples, lookup 0.014 ms, exchange 0.055 ms
+mgpu_table_nccl criteo K=8: median 0.32 ms/batch (B=2048) -> 6477588 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.012 ms, exchange 0.060 ms
+  rank 1: 4 tables, 256 samples, lookup 0.013 ms, exchange 0.063 ms
+  rank 2: 3 tables, 256 samples, lookup 0.009 ms, exchange 0.079 ms
+  rank 3: 3 tables, 256 samples, lookup 0.010 ms, exchange 0.074 ms
+  rank 4: 3 tables, 256 samples, lookup 0.013 ms, exchange 0.109 ms
+  rank 5: 3 tables, 256 samples, lookup 0.012 ms, exchange 0.107 ms
+  rank 6: 3 tables, 256 samples, lookup 0.012 ms, exchange 0.095 ms
+  rank 7: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.108 ms
+== medium rep 1
+tables: 9.98 GB on GPU
+medium: median 1.14 ms/batch (B=2048) -> 1793584 samples/s
+mgpu_table_nccl medium K=1: median 1.60 ms/batch (B=2048) -> 1279096 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 2048 samples, lookup 0.298 ms, exchange 0.058 ms
+mgpu_table_nccl medium K=2: median 0.89 ms/batch (B=2048) -> 2298740 samples/s
+  exchange: 6.82 MB/batch across GPUs
+  rank 0: 13 tables, 1024 samples, lookup 0.148 ms, exchange 0.116 ms
+  rank 1: 13 tables, 1024 samples, lookup 0.147 ms, exchange 0.061 ms
+mgpu_table_nccl medium K=4: median 1.20 ms/batch (B=2048) -> 1703783 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.106 ms, exchange 0.088 ms
+  rank 1: 7 tables, 512 samples, lookup 0.107 ms, exchange 0.076 ms
+  rank 2: 6 tables, 512 samples, lookup 0.078 ms, exchange 0.180 ms
+  rank 3: 6 tables, 512 samples, lookup 0.086 ms, exchange 0.174 ms
+mgpu_table_nccl medium K=8: median 1.07 ms/batch (B=2048) -> 1913203 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.072 ms, exchange 0.083 ms
+  rank 1: 4 tables, 256 samples, lookup 0.074 ms, exchange 0.052 ms
+  rank 2: 3 tables, 256 samples, lookup 0.047 ms, exchange 0.240 ms
+  rank 3: 3 tables, 256 samples, lookup 0.050 ms, exchange 0.233 ms
+  rank 4: 3 tables, 256 samples, lookup 0.048 ms, exchange 0.133 ms
+  rank 5: 3 tables, 256 samples, lookup 0.046 ms, exchange 0.142 ms
+  rank 6: 3 tables, 256 samples, lookup 0.050 ms, exchange 0.260 ms
+  rank 7: 3 tables, 256 samples, lookup 0.050 ms, exchange 0.676 ms
+== medium rep 2
+tables: 9.98 GB on GPU
+medium: median 1.25 ms/batch (B=2048) -> 1641611 samples/s
+mgpu_table_nccl medium K=1: median 1.19 ms/batch (B=2048) -> 1724992 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 2048 samples, lookup 0.298 ms, exchange 0.058 ms
+mgpu_table_nccl medium K=2: median 1.38 ms/batch (B=2048) -> 1488976 samples/s
+  exchange: 6.82 MB/batch across GPUs
+  rank 0: 13 tables, 1024 samples, lookup 0.160 ms, exchange 0.082 ms
+  rank 1: 13 tables, 1024 samples, lookup 0.161 ms, exchange 0.136 ms
+mgpu_table_nccl medium K=4: median 1.19 ms/batch (B=2048) -> 1716373 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.105 ms, exchange 0.080 ms
+  rank 1: 7 tables, 512 samples, lookup 0.101 ms, exchange 0.065 ms
+  rank 2: 6 tables, 512 samples, lookup 0.079 ms, exchange 0.182 ms
+  rank 3: 6 tables, 512 samples, lookup 0.085 ms, exchange 0.219 ms
+mgpu_table_nccl medium K=8: median 0.94 ms/batch (B=2048) -> 2190047 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.073 ms, exchange 0.068 ms
+  rank 1: 4 tables, 256 samples, lookup 0.075 ms, exchange 0.071 ms
+  rank 2: 3 tables, 256 samples, lookup 0.044 ms, exchange 0.488 ms
+  rank 3: 3 tables, 256 samples, lookup 0.047 ms, exchange 0.302 ms
+  rank 4: 3 tables, 256 samples, lookup 0.049 ms, exchange 0.299 ms
+  rank 5: 3 tables, 256 samples, lookup 0.045 ms, exchange 0.306 ms
+  rank 6: 3 tables, 256 samples, lookup 0.050 ms, exchange 0.308 ms
+  rank 7: 3 tables, 256 samples, lookup 0.051 ms, exchange 0.308 ms
+== medium rep 3
+tables: 9.98 GB on GPU
+medium: median 1.39 ms/batch (B=2048) -> 1474624 samples/s
+mgpu_table_nccl medium K=1: median 1.19 ms/batch (B=2048) -> 1719953 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 2048 samples, lookup 0.298 ms, exchange 0.058 ms
+mgpu_table_nccl medium K=2: median 1.27 ms/batch (B=2048) -> 1613239 samples/s
+  exchange: 6.82 MB/batch across GPUs
+  rank 0: 13 tables, 1024 samples, lookup 0.158 ms, exchange 0.081 ms
+  rank 1: 13 tables, 1024 samples, lookup 0.163 ms, exchange 0.236 ms
+mgpu_table_nccl medium K=4: median 0.89 ms/batch (B=2048) -> 2310091 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.104 ms, exchange 0.074 ms
+  rank 1: 7 tables, 512 samples, lookup 0.104 ms, exchange 0.078 ms
+  rank 2: 6 tables, 512 samples, lookup 0.076 ms, exchange 0.197 ms
+  rank 3: 6 tables, 512 samples, lookup 0.082 ms, exchange 0.157 ms
+mgpu_table_nccl medium K=8: median 0.91 ms/batch (B=2048) -> 2251371 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.073 ms, exchange 0.390 ms
+  rank 1: 4 tables, 256 samples, lookup 0.072 ms, exchange 0.050 ms
+  rank 2: 3 tables, 256 samples, lookup 0.046 ms, exchange 0.128 ms
+  rank 3: 3 tables, 256 samples, lookup 0.049 ms, exchange 0.127 ms
+  rank 4: 3 tables, 256 samples, lookup 0.050 ms, exchange 0.238 ms
+  rank 5: 3 tables, 256 samples, lookup 0.046 ms, exchange 0.275 ms
+  rank 6: 3 tables, 256 samples, lookup 0.048 ms, exchange 0.271 ms
+  rank 7: 3 tables, 256 samples, lookup 0.048 ms, exchange 0.455 ms
+== meta rep 1
+tables: 0.43 GB on GPU
+meta: median 1.36 ms/batch (B=2048) -> 1505612 samples/s
+mgpu_table_nccl meta K=1: median 0.60 ms/batch (B=2048) -> 3438982 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 8 tables, 2048 samples, lookup 0.183 ms, exchange 0.027 ms
+mgpu_table_nccl meta K=2: median 1.16 ms/batch (B=2048) -> 1771096 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.169 ms, exchange 0.049 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.100 ms, exchange 0.465 ms
+mgpu_table_nccl meta K=4: median 1.10 ms/batch (B=2048) -> 1860747 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.084 ms, exchange 0.169 ms
+  rank 1: 2 tables, 512 samples, lookup 0.129 ms, exchange 0.043 ms
+  rank 2: 2 tables, 512 samples, lookup 0.029 ms, exchange 0.800 ms
+  rank 3: 2 tables, 512 samples, lookup 0.054 ms, exchange 0.628 ms
+mgpu_table_nccl meta K=8: median 0.71 ms/batch (B=2048) -> 2865029 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.049 ms, exchange 0.315 ms
+  rank 1: 1 tables, 256 samples, lookup 0.069 ms, exchange 0.196 ms
+  rank 2: 1 tables, 256 samples, lookup 0.106 ms, exchange 0.033 ms
+  rank 3: 1 tables, 256 samples, lookup 0.021 ms, exchange 0.392 ms
+  rank 4: 1 tables, 256 samples, lookup 0.030 ms, exchange 0.485 ms
+  rank 5: 1 tables, 256 samples, lookup 0.018 ms, exchange 0.438 ms
+  rank 6: 1 tables, 256 samples, lookup 0.037 ms, exchange 0.448 ms
+  rank 7: 1 tables, 256 samples, lookup 0.049 ms, exchange 0.438 ms
+== meta rep 2
+tables: 0.43 GB on GPU
+meta: median 1.35 ms/batch (B=2048) -> 1520959 samples/s
+mgpu_table_nccl meta K=1: median 0.60 ms/batch (B=2048) -> 3436784 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 8 tables, 2048 samples, lookup 0.183 ms, exchange 0.027 ms
+mgpu_table_nccl meta K=2: median 1.07 ms/batch (B=2048) -> 1906404 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.169 ms, exchange 0.058 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.102 ms, exchange 0.628 ms
+mgpu_table_nccl meta K=4: median 1.08 ms/batch (B=2048) -> 1894162 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.101 ms, exchange 0.353 ms
+  rank 1: 2 tables, 512 samples, lookup 0.128 ms, exchange 0.051 ms
+  rank 2: 2 tables, 512 samples, lookup 0.027 ms, exchange 0.780 ms
+  rank 3: 2 tables, 512 samples, lookup 0.052 ms, exchange 0.746 ms
+mgpu_table_nccl meta K=8: median 1.02 ms/batch (B=2048) -> 2004765 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.069 ms, exchange 0.497 ms
+  rank 1: 1 tables, 256 samples, lookup 0.068 ms, exchange 0.199 ms
+  rank 2: 1 tables, 256 samples, lookup 0.107 ms, exchange 0.032 ms
+  rank 3: 1 tables, 256 samples, lookup 0.020 ms, exchange 0.721 ms
+  rank 4: 1 tables, 256 samples, lookup 0.029 ms, exchange 0.816 ms
+  rank 5: 1 tables, 256 samples, lookup 0.016 ms, exchange 0.801 ms
+  rank 6: 1 tables, 256 samples, lookup 0.038 ms, exchange 0.785 ms
+  rank 7: 1 tables, 256 samples, lookup 0.050 ms, exchange 0.775 ms
+== meta rep 3
+tables: 0.43 GB on GPU
+meta: median 0.66 ms/batch (B=2048) -> 3109900 samples/s
+mgpu_table_nccl meta K=1: median 0.74 ms/batch (B=2048) -> 2774203 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 8 tables, 2048 samples, lookup 0.184 ms, exchange 0.027 ms
+mgpu_table_nccl meta K=2: median 0.54 ms/batch (B=2048) -> 3827801 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.167 ms, exchange 0.047 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.062 ms, exchange 0.270 ms
+mgpu_table_nccl meta K=4: median 0.47 ms/batch (B=2048) -> 4380112 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.073 ms, exchange 0.167 ms
+  rank 1: 2 tables, 512 samples, lookup 0.126 ms, exchange 0.043 ms
+  rank 2: 2 tables, 512 samples, lookup 0.028 ms, exchange 0.234 ms
+  rank 3: 2 tables, 512 samples, lookup 0.052 ms, exchange 0.206 ms
+mgpu_table_nccl meta K=8: median 0.69 ms/batch (B=2048) -> 2962436 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.065 ms, exchange 0.155 ms
+  rank 1: 1 tables, 256 samples, lookup 0.069 ms, exchange 0.057 ms
+  rank 2: 1 tables, 256 samples, lookup 0.107 ms, exchange 0.042 ms
+  rank 3: 1 tables, 256 samples, lookup 0.022 ms, exchange 0.367 ms
+  rank 4: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.397 ms
+  rank 5: 1 tables, 256 samples, lookup 0.018 ms, exchange 0.310 ms
+  rank 6: 1 tables, 256 samples, lookup 0.039 ms, exchange 0.427 ms
+  rank 7: 1 tables, 256 samples, lookup 0.050 ms, exchange 0.339 ms

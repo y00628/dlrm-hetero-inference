@@ -1,0 +1,4 @@
+impl,variant,config,gpus,B,alpha,L,D,mlp_top,stage,median_ms,p10_ms,p90_ms,mean_ms
+gpu_single,,small,1,2048,1,32,64,100-512-256-1,h2d,0.1857,0.1811,0.2120,0.1917
+gpu_single,,small,1,2048,1,32,64,100-512-256-1,lookup,0.1015,0.1002,0.1024,0.1013
+gpu_single,,small,1,2048,1,32,64,100-512-256-1,total,0.3018,0.2956,0.3268,0.3075
