@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,7 +32,8 @@ const string BACKEND = "emul";
 const string BACKEND = "nccl";
 #endif
 
-const vector<string> STAGES = {"h2d", "lookup", "exchange", "dense_bot", "interact_top", "total"};
+// embedding = lookup start to exchange end on one rank (then max over ranks), so waiting is not counted twice
+const vector<string> STAGES = {"h2d", "lookup", "exchange", "dense_bot", "interact_top", "total", "embedding"};
 
 static double median(vector<double> v) {
     sort(v.begin(), v.end());
@@ -127,6 +129,29 @@ int main(int argc, char** argv) {
         bar.wait();
         if (r == 0) vector<Batch>().swap(tr.batches);  // all ranks have flattened
 
+        // Move all batches into pinned host memory so the H2D copies are DMA
+        // (pageable copies from K threads were slow and noisy on the 8-GPU node)
+        size_t n_ints = 0;
+        for (const auto& fb : batches) n_ints += fb.num_bags + 1 + fb.num_lookups;
+        int* h_idx;
+        float* h_dense;
+        CUDA_CHECK(cudaMallocHost(&h_idx, n_ints * sizeof(int)));
+        CUDA_CHECK(cudaMallocHost(&h_dense, (size_t)nb * Br * nd * sizeof(float)));
+        size_t pos = 0;
+        for (int i = 0; i < nb; i++) {
+            FlatBatch& fb = batches[i];
+            memcpy(h_idx + pos, fb.offsets, (fb.num_bags + 1) * sizeof(int));
+            free(fb.offsets);
+            fb.offsets = h_idx + pos;
+            pos += fb.num_bags + 1;
+            memcpy(h_idx + pos, fb.rows, fb.num_lookups * sizeof(int));
+            free(fb.rows);
+            fb.rows = h_idx + pos;
+            pos += fb.num_lookups;
+            memcpy(h_dense + (size_t)i * Br * nd, dense_in[i].data(), (size_t)Br * nd * sizeof(float));
+        }
+        vector<vector<float>>().swap(dense_in);
+
         int max_lookups = 0;
         for (const auto& fb : batches) max_lookups = max(max_lookups, fb.num_lookups);
 
@@ -160,7 +185,7 @@ int main(int argc, char** argv) {
             bar.wait();
             double t0 = now_ms();
 
-            CUDA_CHECK(cudaMemcpyAsync(d_dense, dense_in[bi].data(), (size_t)Br * nd * sizeof(float),
+            CUDA_CHECK(cudaMemcpyAsync(d_dense, h_dense + (size_t)bi * Br * nd, (size_t)Br * nd * sizeof(float),
                                        cudaMemcpyHostToDevice, s_dense));
             bot_timer.start(s_dense);
             dense.set_stream(s_dense);  // cuBLAS uses the handle's stream
@@ -217,11 +242,15 @@ int main(int argc, char** argv) {
                 times[r][3].push_back(bot_timer.elapsed_ms());
                 times[r][4].push_back(top_timer.elapsed_ms());
                 times[r][5].push_back(total);
+                float emb = 0;
+                CUDA_CHECK(cudaEventElapsedTime(&emb, lookup_timer.start_ev, ex_timer.stop_ev));
+                times[r][6].push_back(emb);
             }
         }
         bar.wait();  // peers done reading d_send
 
-        free_flat_batches(batches);
+        cudaFreeHost(h_idx);  // batches point into h_idx, so no free_flat_batches
+        cudaFreeHost(h_dense);
         free_unpack_plan(up);
         dense.destroy();
         cudaFree(d_table);
@@ -262,8 +291,8 @@ int main(int argc, char** argv) {
     i64 bytes = rowwise ? rowwise_cross_bytes(ctx, M) : cross_gpu_bytes(ctx);
     printf("  exchange: %.2f MB/batch across GPUs\n", bytes / 1e6);
     for (int r = 0; r < K; r++)
-        printf("  rank %d: %d tables, %d samples, lookup %.3f ms, exchange %.3f ms\n", r, rowwise ? M : ctx.Ms[r],
-               ctx.Bs[r], median(times[r][1]), median(times[r][2]));
+        printf("  rank %d: %d tables, %d samples, lookup %.3f ms, exchange %.3f ms, embedding %.3f ms\n", r,
+               rowwise ? M : ctx.Ms[r], ctx.Bs[r], median(times[r][1]), median(times[r][2]), median(times[r][6]));
 #ifdef MGPU_EMUL
     printf("  (emul: all ranks share one GPU, times are not scaling results)\n");
 #endif
