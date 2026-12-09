@@ -1,0 +1,16 @@
+PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08

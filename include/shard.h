@@ -29,6 +29,14 @@ std::vector<long long> shard_base(const Config& cfg, const Placement& pl, int r)
 // Does not free the trace.
 std::vector<FlatBatch> flatten_shard(const Trace& tr, const Config& cfg, const Placement& pl, int r);
 
+// Row-wise: rank r owns rows split_range(rows[t], K, r) of every table t.
+// Row prefix sums of rank r's row slices (M + 1 entries).
+std::vector<long long> row_shard_base(const Config& cfg, int K, int r);
+
+// CSR of all tables for all B samples, keeping only rows rank r owns: bag = b * M + t, local rows.
+// Output is a partial sum [B][M][D]. Does not free the trace.
+std::vector<FlatBatch> flatten_rows(const Trace& tr, const Config& cfg, int K, int r);
+
 // Dense features of samples [b0, b0 + Br) for every batch.
 std::vector<std::vector<float>> slice_dense(const Trace& tr, int b0, int Br);
 

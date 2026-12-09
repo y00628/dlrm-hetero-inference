@@ -4,6 +4,7 @@
 # Compares pooled and CTR dumps of batches 0 and 1 for every config and K, then times gpu_e2e vs K=1.
 #
 #   CASES  "config:K,K,..." list (default below). Configs without a trace are skipped.
+#   MODES  "table serial rowwise" (default): default table-wise, --serial, --rowwise
 #   WORK   scratch directory (default /tmp/$USER-data); traces go to $WORK/traces
 #   OUT    output directory (default $WORK/mgpu)
 #
@@ -18,6 +19,7 @@ PY=${PY:-/tmp/$USER-venv/bin/python}
 . scripts/ghc/env.sh
 OUT=${OUT:-$WORK/mgpu}
 CASES=${CASES:-"tiny:1,2,3,4 small:1,2,4,8 meta:2,4 criteo:1,4,8 medium_fit:2"}
+MODES=${MODES:-"table serial rowwise"}
 mkdir -p "$OUT"
 
 echo "== build"
@@ -57,15 +59,24 @@ for c in $CASES; do
     mv ref_b*.bin "$d/"
 
     for K in $Ks; do
-        log=$d/emul_K$K.log
-        rm -f data/mgpu_table_emul_${cfg}_b*.bin
-        if ! ./bin/mgpu_table_emul "$cfgfile" "$d/emul.csv" --gpus "$K" > "$log" 2>&1; then
-            if grep -q "out of memory" "$log"; then echo "SKIP: $cfg K=$K out of GPU memory"; continue; fi
-            echo "FAIL: $cfg K=$K run (see $log)"; tail -2 "$log" | sed 's/^/      /'; fail=$((fail + 1)); continue
-        fi
-        for b in 0 1; do
-            for kind in pooled ctr; do
-                chk "$cfg K=$K $kind batch $b" "$d/ref_b${b}_${kind}.bin" "data/mgpu_table_emul_${cfg}_b${b}_${kind}.bin"
+        for mode in $MODES; do
+            flag=""; impl=mgpu_table_emul
+            case $mode in
+                serial) flag=--serial ;;
+                rowwise) flag=--rowwise; impl=mgpu_row_emul ;;
+            esac
+            log=$d/emul_K${K}_$mode.log
+            rm -f data/${impl}_${cfg}_b*.bin
+            # shellcheck disable=SC2086
+            if ! ./bin/mgpu_table_emul "$cfgfile" "$d/emul.csv" --gpus "$K" $flag > "$log" 2>&1; then
+                if grep -q "out of memory" "$log"; then echo "SKIP: $cfg K=$K $mode out of GPU memory"; continue; fi
+                if grep -q "row-wise needs" "$log"; then echo "SKIP: $cfg K=$K $mode (B % K != 0)"; continue; fi
+                echo "FAIL: $cfg K=$K $mode run (see $log)"; tail -2 "$log" | sed 's/^/      /'; fail=$((fail + 1)); continue
+            fi
+            for b in 0 1; do
+                for kind in pooled ctr; do
+                    chk "$cfg K=$K $mode $kind batch $b" "$d/ref_b${b}_${kind}.bin" "data/${impl}_${cfg}_b${b}_${kind}.bin"
+                done
             done
         done
     done

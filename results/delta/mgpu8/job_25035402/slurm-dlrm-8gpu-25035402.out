@@ -1,0 +1,64 @@
+mgpu_table_nccl small K=4: median 0.51 ms/batch (B=2048) -> 4047279 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.038 ms, exchange 0.043 ms
+  rank 1: 2 tables, 512 samples, lookup 0.040 ms, exchange 0.232 ms
+  rank 2: 2 tables, 512 samples, lookup 0.034 ms, exchange 0.213 ms
+  rank 3: 2 tables, 512 samples, lookup 0.038 ms, exchange 0.209 ms
+small K=4 b0 pooled -> PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+small K=4 b0 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+small K=4 b1 pooled -> PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+small K=4 b1 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+mgpu_table_nccl small K=8: median 0.51 ms/batch (B=2048) -> 4015237 samples/s
+  exchange: 3.67 MB/batch across GPUs
+  rank 0: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.223 ms
+  rank 1: 1 tables, 256 samples, lookup 0.034 ms, exchange 0.222 ms
+  rank 2: 1 tables, 256 samples, lookup 0.030 ms, exchange 0.229 ms
+  rank 3: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.221 ms
+  rank 4: 1 tables, 256 samples, lookup 0.042 ms, exchange 0.200 ms
+  rank 5: 1 tables, 256 samples, lookup 0.029 ms, exchange 0.091 ms
+  rank 6: 1 tables, 256 samples, lookup 0.035 ms, exchange 0.039 ms
+  rank 7: 1 tables, 256 samples, lookup 0.039 ms, exchange 0.129 ms
+small K=8 b0 pooled -> PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+small K=8 b0 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+small K=8 b1 pooled -> PASS: 0 of 1048576 values outside tolerance 0.0001, max error 0
+small K=8 b1 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 1.19209e-07
+mgpu_table_nccl criteo K=4: median 0.31 ms/batch (B=2048) -> 6691323 samples/s
+  exchange: 10.22 MB/batch across GPUs
+  rank 0: 7 tables, 512 samples, lookup 0.015 ms, exchange 0.086 ms
+  rank 1: 7 tables, 512 samples, lookup 0.015 ms, exchange 0.086 ms
+  rank 2: 6 tables, 512 samples, lookup 0.017 ms, exchange 0.071 ms
+  rank 3: 6 tables, 512 samples, lookup 0.016 ms, exchange 0.063 ms
+criteo K=4 b0 pooled -> PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+criteo K=4 b0 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+criteo K=4 b1 pooled -> PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+criteo K=4 b1 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+mgpu_table_nccl criteo K=8: median 0.34 ms/batch (B=2048) -> 6052582 samples/s
+  exchange: 11.93 MB/batch across GPUs
+  rank 0: 4 tables, 256 samples, lookup 0.016 ms, exchange 0.116 ms
+  rank 1: 4 tables, 256 samples, lookup 0.013 ms, exchange 0.103 ms
+  rank 2: 3 tables, 256 samples, lookup 0.009 ms, exchange 0.099 ms
+  rank 3: 3 tables, 256 samples, lookup 0.010 ms, exchange 0.101 ms
+  rank 4: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.085 ms
+  rank 5: 3 tables, 256 samples, lookup 0.009 ms, exchange 0.081 ms
+  rank 6: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.075 ms
+  rank 7: 3 tables, 256 samples, lookup 0.011 ms, exchange 0.059 ms
+criteo K=8 b0 pooled -> PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+criteo K=8 b0 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+criteo K=8 b1 pooled -> PASS: 0 of 3407872 values outside tolerance 0.0001, max error 0
+criteo K=8 b1 ctr -> PASS: 0 of 2048 values outside tolerance 0.0001, max error 5.96046e-08
+r (gather bandwidth: GB/s / all-to-all) at K=2: 0.0
+r (gather bandwidth: GB/s / all-to-all) at K=4: 0.0
+r (gather bandwidth: GB/s / all-to-all) at K=8: 0.0
+== small rep 1
+== small rep 2
+== small rep 3
+== criteo rep 1
+== criteo rep 2
+== criteo rep 3
+== medium rep 1
+== medium rep 2
+== medium rep 3
+== meta rep 1
+== meta rep 2
+== meta rep 3
+DONE 8GPU -> /u/lliu40/dlrm-hetero-inference/results/delta/mgpu8/job_25035402

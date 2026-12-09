@@ -1,0 +1,10 @@
+config pool_L4: M=8 total rows=8000000 (2.048 GB at D=64)
+trace: 60 batches; profiled on the first 30 (1966080 lookups), hold-out 30 batches (1966080 lookups)
+rows seen while profiling: 614331 of 8000000 (7.7%); wrote 8000000 entries to /tmp/kuanyenl-data/params_wide_L_r1/pool_L4/hot
+
+     cache  rows cached        GB hit in-sample hit hold-out
+        5%       400000     0.102        0.891        0.725
+       25%      2000000     0.512        1.000        0.802
+       50%      4000000     1.024        1.000        0.868
+
+(a cache larger than the file holds only the listed rows, same as gpu_tier_pool would load it)

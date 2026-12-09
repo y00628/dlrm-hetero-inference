@@ -1,10 +1,13 @@
-// mgpu_table: table-wise sharding over K GPUs, one thread per GPU.
+// mgpu_table: table-wise (default) or row-wise sharding over K GPUs, one thread per GPU.
 // -DMGPU_EMUL: all ranks on GPU 0, exchange by D2D copies (correctness only).
-// Usage: ./bin/mgpu_table_{emul,nccl} <config> [results.csv] [--gpus K]
+// Usage: ./bin/mgpu_table_{emul,nccl} <config> [results.csv] [--gpus K] [--serial] [--rowwise]
+//   --serial   bottom MLP on the sparse stream too (no overlap); CSV variant "serial"
+//   --rowwise  every rank owns a slice of rows of every table; reduce-scatter instead of all-to-all
 // Stage times are the max over ranks, so they do not add up to total.
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -24,12 +27,13 @@ using namespace std;
 using i64 = long long;
 
 #ifdef MGPU_EMUL
-const string IMPL = "mgpu_table_emul";
+const string BACKEND = "emul";
 #else
-const string IMPL = "mgpu_table_nccl";
+const string BACKEND = "nccl";
 #endif
 
-const vector<string> STAGES = {"h2d", "lookup", "exchange", "dense_bot", "interact_top", "total"};
+// embedding = lookup start to exchange end on one rank (then max over ranks), so waiting is not counted twice
+const vector<string> STAGES = {"h2d", "lookup", "exchange", "dense_bot", "interact_top", "total", "embedding"};
 
 static double median(vector<double> v) {
     sort(v.begin(), v.end());
@@ -38,7 +42,7 @@ static double median(vector<double> v) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        printf("usage: %s <config> [results.csv] [--gpus K]\n", argv[0]);
+        printf("usage: %s <config> [results.csv] [--gpus K] [--serial] [--rowwise]\n", argv[0]);
         return 1;
     }
     Config cfg = load_config(argv[1]);
@@ -49,10 +53,15 @@ int main(int argc, char** argv) {
     int K;
     CUDA_CHECK(cudaGetDeviceCount(&K));
 #endif
+    bool serial = false, rowwise = false;
     for (int a = 2; a < argc; a++) {
         string arg = argv[a];
         if (arg == "--gpus" && a + 1 < argc) {
             K = atoi(argv[++a]);
+        } else if (arg == "--serial") {
+            serial = true;
+        } else if (arg == "--rowwise") {
+            rowwise = true;
         } else if (arg.size() > 4 && arg.substr(arg.size() - 4) == ".csv") {
             csv = arg;
         } else {
@@ -62,6 +71,11 @@ int main(int argc, char** argv) {
     }
 
     int B = cfg.batch_size, M = cfg.num_tables, D = cfg.emb_dim, nd = cfg.num_dense;
+    const string IMPL = (rowwise ? "mgpu_row_" : "mgpu_table_") + BACKEND;
+    if (rowwise && B % K != 0) {
+        printf("row-wise needs batch_size %% K == 0 (B = %d, K = %d)\n", B, K);
+        return 1;
+    }
     Placement pl = make_placement(M, K);
     ExchangeCtx ctx = make_exchange_ctx(pl, B, D);
     Barrier bar(K);
@@ -88,15 +102,19 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaSetDevice(r));
 #endif
         const vector<int>& ts = pl.tables[r];
-        int Mr = ctx.Ms[r], Br = ctx.Bs[r], b0 = ctx.b0[r];
+        int Br = ctx.Bs[r], b0 = ctx.b0[r];
+        int Mr = rowwise ? M : ctx.Ms[r];  // tables (or row slices of tables) on this rank
 
-        // own tables only
-        vector<i64> base = shard_base(cfg, pl, r);
+        // table-wise: own tables; row-wise: own row slice of every table
+        vector<i64> base = rowwise ? row_shard_base(cfg, K, r) : shard_base(cfg, pl, r);
         float* d_table;
-        CUDA_CHECK(cudaMalloc(&d_table, base[Mr] * D * sizeof(float)));
+        CUDA_CHECK(cudaMalloc(&d_table, max(base[Mr], 1LL) * D * sizeof(float)));
         for (int j = 0; j < Mr; j++) {
-            vector<float> h(cfg.rows[ts[j]] * D);
-            fill_table(cfg.seed, ts[j], 0, cfg.rows[ts[j]], D, h.data());
+            int t = rowwise ? j : ts[j];
+            int row0 = 0, row1 = (int)cfg.rows[t];
+            if (rowwise) split_range((int)cfg.rows[t], K, r, row0, row1);
+            vector<float> h((i64)(row1 - row0) * D);
+            fill_table(cfg.seed, t, row0, row1 - row0, D, h.data());
             CUDA_CHECK(cudaMemcpy(d_table + base[j] * D, h.data(), h.size() * sizeof(float), cudaMemcpyHostToDevice));
         }
 
@@ -106,10 +124,33 @@ int main(int argc, char** argv) {
         DenseStage dense;
         dense.init(local_cfg);
 
-        vector<FlatBatch> batches = flatten_shard(tr, cfg, pl, r);
+        vector<FlatBatch> batches = rowwise ? flatten_rows(tr, cfg, K, r) : flatten_shard(tr, cfg, pl, r);
         vector<vector<float>> dense_in = slice_dense(tr, b0, Br);
         bar.wait();
         if (r == 0) vector<Batch>().swap(tr.batches);  // all ranks have flattened
+
+        // Move all batches into pinned host memory so the H2D copies are DMA
+        // (pageable copies from K threads were slow and noisy on the 8-GPU node)
+        size_t n_ints = 0;
+        for (const auto& fb : batches) n_ints += fb.num_bags + 1 + fb.num_lookups;
+        int* h_idx;
+        float* h_dense;
+        CUDA_CHECK(cudaMallocHost(&h_idx, n_ints * sizeof(int)));
+        CUDA_CHECK(cudaMallocHost(&h_dense, (size_t)nb * Br * nd * sizeof(float)));
+        size_t pos = 0;
+        for (int i = 0; i < nb; i++) {
+            FlatBatch& fb = batches[i];
+            memcpy(h_idx + pos, fb.offsets, (fb.num_bags + 1) * sizeof(int));
+            free(fb.offsets);
+            fb.offsets = h_idx + pos;
+            pos += fb.num_bags + 1;
+            memcpy(h_idx + pos, fb.rows, fb.num_lookups * sizeof(int));
+            free(fb.rows);
+            fb.rows = h_idx + pos;
+            pos += fb.num_lookups;
+            memcpy(h_dense + (size_t)i * Br * nd, dense_in[i].data(), (size_t)Br * nd * sizeof(float));
+        }
+        vector<vector<float>>().swap(dense_in);
 
         int max_lookups = 0;
         for (const auto& fb : batches) max_lookups = max(max_lookups, fb.num_lookups);
@@ -127,10 +168,13 @@ int main(int argc, char** argv) {
         ctx.d_send[r] = d_send;
         CUDA_CHECK(cudaEventCreate(&ctx.lookup_done[r]));
 
-        // dense stream: bottom MLP; sparse stream: lookup, exchange, top MLP
+        // dense stream: bottom MLP; sparse stream: lookup, exchange, top MLP. --serial: one stream for both.
         cudaStream_t s_dense, s_sparse;
-        CUDA_CHECK(cudaStreamCreate(&s_dense));
         CUDA_CHECK(cudaStreamCreate(&s_sparse));
+        if (serial)
+            s_dense = s_sparse;
+        else
+            CUDA_CHECK(cudaStreamCreate(&s_dense));
         cudaEvent_t bot_done;
         CUDA_CHECK(cudaEventCreate(&bot_done));
         GpuTimer h2d_timer, lookup_timer, ex_timer, bot_timer, top_timer;
@@ -141,7 +185,7 @@ int main(int argc, char** argv) {
             bar.wait();
             double t0 = now_ms();
 
-            CUDA_CHECK(cudaMemcpyAsync(d_dense, dense_in[bi].data(), (size_t)Br * nd * sizeof(float),
+            CUDA_CHECK(cudaMemcpyAsync(d_dense, h_dense + (size_t)bi * Br * nd, (size_t)Br * nd * sizeof(float),
                                        cudaMemcpyHostToDevice, s_dense));
             bot_timer.start(s_dense);
             dense.set_stream(s_dense);  // cuBLAS uses the handle's stream
@@ -161,8 +205,12 @@ int main(int argc, char** argv) {
             lookup_timer.stop(s_sparse);
 
             ex_timer.start(s_sparse);
-            exchange(ctx, r, d_send, d_recv, s_sparse);
-            launch_unpack(up, d_recv, d_pooled, s_sparse);
+            if (rowwise) {
+                reduce_scatter(ctx, r, M, d_send, d_pooled, s_sparse);
+            } else {
+                exchange(ctx, r, d_send, d_recv, s_sparse);
+                launch_unpack(up, d_recv, d_pooled, s_sparse);
+            }
             ex_timer.stop(s_sparse);
 
             CUDA_CHECK(cudaStreamWaitEvent(s_sparse, bot_done, 0));
@@ -194,11 +242,15 @@ int main(int argc, char** argv) {
                 times[r][3].push_back(bot_timer.elapsed_ms());
                 times[r][4].push_back(top_timer.elapsed_ms());
                 times[r][5].push_back(total);
+                float emb = 0;
+                CUDA_CHECK(cudaEventElapsedTime(&emb, lookup_timer.start_ev, ex_timer.stop_ev));
+                times[r][6].push_back(emb);
             }
         }
         bar.wait();  // peers done reading d_send
 
-        free_flat_batches(batches);
+        cudaFreeHost(h_idx);  // batches point into h_idx, so no free_flat_batches
+        cudaFreeHost(h_dense);
         free_unpack_plan(up);
         dense.destroy();
         cudaFree(d_table);
@@ -211,7 +263,7 @@ int main(int argc, char** argv) {
         cudaFree(d_ctr);
         cudaEventDestroy(bot_done);
         cudaEventDestroy(ctx.lookup_done[r]);
-        cudaStreamDestroy(s_dense);
+        if (!serial) cudaStreamDestroy(s_dense);
         cudaStreamDestroy(s_sparse);
     };
 
@@ -234,15 +286,16 @@ int main(int argc, char** argv) {
     }
 
     double tot = median(st["total"]);
-    printf("%s %s K=%d: median %.2f ms/batch (B=%d) -> %.0f samples/s\n", IMPL.c_str(), cfg.name.c_str(), K, tot, B,
-           B / (tot / 1000.0));
-    printf("  exchange: %.2f MB/batch across GPUs\n", cross_gpu_bytes(ctx) / 1e6);
+    printf("%s %s K=%d%s: median %.2f ms/batch (B=%d) -> %.0f samples/s\n", IMPL.c_str(), cfg.name.c_str(), K,
+           serial ? " serial" : "", tot, B, B / (tot / 1000.0));
+    i64 bytes = rowwise ? rowwise_cross_bytes(ctx, M) : cross_gpu_bytes(ctx);
+    printf("  exchange: %.2f MB/batch across GPUs\n", bytes / 1e6);
     for (int r = 0; r < K; r++)
-        printf("  rank %d: %d tables, %d samples, lookup %.3f ms, exchange %.3f ms\n", r, ctx.Ms[r], ctx.Bs[r],
-               median(times[r][1]), median(times[r][2]));
+        printf("  rank %d: %d tables, %d samples, lookup %.3f ms, exchange %.3f ms, embedding %.3f ms\n", r,
+               rowwise ? M : ctx.Ms[r], ctx.Bs[r], median(times[r][1]), median(times[r][2]), median(times[r][6]));
 #ifdef MGPU_EMUL
     printf("  (emul: all ranks share one GPU, times are not scaling results)\n");
 #endif
-    append_results(csv, cfg, IMPL, "", K, st);
+    append_results(csv, cfg, IMPL, serial ? "serial" : "", K, st);
     return 0;
 }

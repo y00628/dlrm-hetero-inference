@@ -14,7 +14,8 @@
 #   CFGS="small" sbatch -A <account> scripts/ncsa/baseline.sbatch
 #   GPU_TYPE=a40 sbatch -A <account> -p gpuA40x4 scripts/ncsa/baseline.sbatch
 #
-# CFGS     configs to run                          (default: small medium_fit large)
+# CFGS     configs to run                          (default: small medium meta large; the same configs as the multi-GPU
+#          scaling runs, so the baseline sits next to them. meta and criteo traces must already be in $WORK/traces)
 # MODES    table placement per config: gpu cpu     (default: gpu cpu). gpu on a config that does not fit exits with
 #          "OOM" and is logged, not retried: that is the result. large with gpu is expected to OOM on a 40 GB A100.
 # STAGES   1 = also record per-stage times         (default: 1)
@@ -30,7 +31,7 @@ set -u
 cd "${SLURM_SUBMIT_DIR:-.}"
 . scripts/ncsa/env.sh
 
-CFGS=${CFGS:-"small medium_fit large"}
+CFGS=${CFGS:-"small medium meta large"}
 MODES=${MODES:-"gpu cpu"}
 STAGES=${STAGES:-1}
 OUT=${OUT:-$WORK/baseline_out/baseline.csv}
@@ -55,6 +56,7 @@ for cfg in $CFGS; do
     conf=configs/$cfg.cfg
     trace=$(sed -n 's/^trace_file *= *\([^ #]*\).*/\1/p' "$conf")
     if [ ! -s "$trace" ]; then
+        case $cfg in meta | criteo) echo "== skip $cfg: copy the real trace into $DATA_DIR (gen_trace.py would replace it with synthetic data)"; continue ;; esac
         echo "== generating trace $trace"
         $PY tools/gen_trace.py "$conf" || { echo "trace for $cfg FAILED"; continue; }
     fi
@@ -64,8 +66,11 @@ for cfg in $CFGS; do
         [ "$STAGES" = 1 ] && extra="--stages"
         $RUN tools/pytorch_dlrm.py "$conf" --tables "$mode" --csv "$OUT" $extra
         rc=$?
-        [ $rc -eq 3 ] && echo "== $cfg tables=$mode: out of GPU memory (expected for configs larger than the GPU)"
+        if [ $rc -eq 3 ]; then
+            echo "== $cfg tables=$mode: out of GPU memory (expected for configs larger than the GPU)"
+            echo "$cfg tables=$mode OOM $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1)" >> "${OUT%.csv}_oom.txt"
+        fi
         [ $rc -ne 0 ] && [ $rc -ne 3 ] && echo "== $cfg tables=$mode FAILED rc=$rc"
     done
 done
-echo "results in $OUT (copy into results/ncsa/ and commit from the login node)"
+echo "results in $OUT (OOM runs are listed in ${OUT%.csv}_oom.txt); copy into results/ncsa/ and commit from the login node"
