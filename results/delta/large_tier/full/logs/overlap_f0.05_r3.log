@@ -1,0 +1,9 @@
+GPU memory: 41.96 GB free of 42.41 GB, cache needs 2.50 GB
+tables: 49.92 GB in host memory, 9750000 rows (2.50 GB) cached on GPU
+timing on hold-out batches 30..59 only (HOLDOUT_FRAC=0.5)
+mode: overlap (CPU gathers batch i+1 while the GPU runs batch i)
+large: median 8.58 ms/batch (B=2048) steady state -> 238813 samples/s
+hit rate 0.758, cold rows per batch 412411
+H2D payload per batch: 19.01 MB total; 13.63 MB cold partial sums; 5.38 MB hot IDs + offsets
+Unpooled cold-vector payload per batch: 105.58 MB (metadata excluded)
+Payloads are calculated buffer bytes, not measured PCIe bus traffic. Partial sums include zero vectors for all-hot bags.

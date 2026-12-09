@@ -1,0 +1,87 @@
+bench_gather on NVIDIA A100-SXM4-40GB: table 2048 MB, 1048576 rows per launch (32768 bags of 32), 10 timed launches per cell
+zero-copy = table in mapped host memory; vram = table in GPU memory (reference)
+
+|   D | row B | pattern    | kernel | memory    | payload GB/s | Mrows/s | check |
+|----:|------:|:-----------|:-------|:----------|-------------:|--------:|:------|
+|  16 |    64 | sequential | pool   | zero-copy |        21.63 |   338.0 | ok    |
+|  16 |    64 | sequential | wide   | zero-copy |        21.85 |   341.4 | ok    |
+|  16 |    64 | sequential | zc     | zero-copy |        24.47 |   382.4 | ok    |
+|  16 |    64 | sequential | zcw4   | zero-copy |        22.68 |   354.4 | ok    |
+|  16 |    64 | sequential | zcw8   | zero-copy |        21.60 |   337.4 | ok    |
+|  16 |    64 | sequential | zcw16  | zero-copy |        20.71 |   323.6 | ok    |
+|  16 |    64 | sequential | pool   | vram      |       796.12 | 12439.5 | ok    |
+|  16 |    64 | sequential | wide   | vram      |       577.51 |  9023.5 | ok    |
+|  16 |    64 | random     | pool   | zero-copy |         2.68 |    41.8 | ok    |
+|  16 |    64 | random     | wide   | zero-copy |         2.68 |    41.8 | ok    |
+|  16 |    64 | random     | zc     | zero-copy |         2.67 |    41.7 | ok    |
+|  16 |    64 | random     | zcw4   | zero-copy |         2.66 |    41.6 | ok    |
+|  16 |    64 | random     | zcw8   | zero-copy |         2.66 |    41.6 | ok    |
+|  16 |    64 | random     | zcw16  | zero-copy |         2.66 |    41.5 | ok    |
+|  16 |    64 | random     | pool   | vram      |       659.11 | 10298.6 | ok    |
+|  16 |    64 | random     | wide   | vram      |       508.19 |  7940.5 | ok    |
+|  32 |   128 | sequential | pool   | zero-copy |        24.56 |   191.8 | ok    |
+|  32 |   128 | sequential | wide   | zero-copy |        24.55 |   191.8 | ok    |
+|  32 |   128 | sequential | zc     | zero-copy |        24.55 |   191.8 | ok    |
+|  32 |   128 | sequential | zcw4   | zero-copy |        24.54 |   191.7 | ok    |
+|  32 |   128 | sequential | zcw8   | zero-copy |        24.54 |   191.7 | ok    |
+|  32 |   128 | sequential | zcw16  | zero-copy |        24.54 |   191.7 | ok    |
+|  32 |   128 | sequential | pool   | vram      |      1111.07 |  8680.3 | ok    |
+|  32 |   128 | sequential | wide   | vram      |       659.44 |  5151.9 | ok    |
+|  32 |   128 | random     | pool   | zero-copy |         5.35 |    41.8 | ok    |
+|  32 |   128 | random     | wide   | zero-copy |         5.34 |    41.7 | ok    |
+|  32 |   128 | random     | zc     | zero-copy |         5.34 |    41.7 | ok    |
+|  32 |   128 | random     | zcw4   | zero-copy |         5.33 |    41.6 | ok    |
+|  32 |   128 | random     | zcw8   | zero-copy |         5.33 |    41.6 | ok    |
+|  32 |   128 | random     | zcw16  | zero-copy |         5.33 |    41.7 | ok    |
+|  32 |   128 | random     | pool   | vram      |      1047.53 |  8183.8 | ok    |
+|  32 |   128 | random     | wide   | vram      |       653.85 |  5108.2 | ok    |
+|  64 |   256 | sequential | pool   | zero-copy |        24.57 |    96.0 | ok    |
+|  64 |   256 | sequential | wide   | zero-copy |        24.56 |    95.9 | ok    |
+|  64 |   256 | sequential | zc     | zero-copy |        24.56 |    95.9 | ok    |
+|  64 |   256 | sequential | zcw4   | zero-copy |        24.57 |    96.0 | ok    |
+|  64 |   256 | sequential | zcw8   | zero-copy |        24.56 |    95.9 | ok    |
+|  64 |   256 | sequential | zcw16  | zero-copy |        24.57 |    96.0 | ok    |
+|  64 |   256 | sequential | pool   | vram      |      1143.00 |  4464.9 | ok    |
+|  64 |   256 | sequential | wide   | vram      |       672.90 |  2628.5 | ok    |
+|  64 |   256 | random     | pool   | zero-copy |         5.36 |    20.9 | ok    |
+|  64 |   256 | random     | wide   | zero-copy |        10.33 |    40.4 | ok    |
+|  64 |   256 | random     | zc     | zero-copy |         5.36 |    20.9 | ok    |
+|  64 |   256 | random     | zcw4   | zero-copy |        10.70 |    41.8 | ok    |
+|  64 |   256 | random     | zcw8   | zero-copy |        10.69 |    41.8 | ok    |
+|  64 |   256 | random     | zcw16  | zero-copy |        10.70 |    41.8 | ok    |
+|  64 |   256 | random     | pool   | vram      |      1089.44 |  4255.6 | ok    |
+|  64 |   256 | random     | wide   | vram      |       680.20 |  2657.0 | ok    |
+| 128 |   512 | sequential | pool   | zero-copy |        24.58 |    48.0 | ok    |
+| 128 |   512 | sequential | wide   | zero-copy |        24.58 |    48.0 | ok    |
+| 128 |   512 | sequential | zc     | zero-copy |        24.57 |    48.0 | ok    |
+| 128 |   512 | sequential | zcw4   | zero-copy |        24.57 |    48.0 | ok    |
+| 128 |   512 | sequential | zcw8   | zero-copy |        24.57 |    48.0 | ok    |
+| 128 |   512 | sequential | zcw16  | zero-copy |        24.57 |    48.0 | ok    |
+| 128 |   512 | sequential | pool   | vram      |      1142.08 |  2230.6 | ok    |
+| 128 |   512 | sequential | wide   | vram      |       681.06 |  1330.2 | ok    |
+| 128 |   512 | random     | pool   | zero-copy |         5.37 |    10.5 | ok    |
+| 128 |   512 | random     | wide   | zero-copy |        18.72 |    36.6 | ok    |
+| 128 |   512 | random     | zc     | zero-copy |         5.36 |    10.5 | ok    |
+| 128 |   512 | random     | zcw4   | zero-copy |        21.41 |    41.8 | ok    |
+| 128 |   512 | random     | zcw8   | zero-copy |        21.41 |    41.8 | ok    |
+| 128 |   512 | random     | zcw16  | zero-copy |        21.42 |    41.8 | ok    |
+| 128 |   512 | random     | pool   | vram      |      1119.70 |  2186.9 | ok    |
+| 128 |   512 | random     | wide   | vram      |       690.29 |  1348.2 | ok    |
+| 256 |  1024 | sequential | pool   | zero-copy |        24.58 |    24.0 | ok    |
+| 256 |  1024 | sequential | wide   | zero-copy |        24.58 |    24.0 | ok    |
+| 256 |  1024 | sequential | zc     | zero-copy |        24.58 |    24.0 | ok    |
+| 256 |  1024 | sequential | zcw4   | zero-copy |        24.58 |    24.0 | ok    |
+| 256 |  1024 | sequential | zcw8   | zero-copy |        24.58 |    24.0 | ok    |
+| 256 |  1024 | sequential | zcw16  | zero-copy |        24.58 |    24.0 | ok    |
+| 256 |  1024 | sequential | pool   | vram      |      1151.48 |  1124.5 | ok    |
+| 256 |  1024 | sequential | wide   | vram      |       695.97 |   679.7 | ok    |
+| 256 |  1024 | random     | pool   | zero-copy |         5.36 |     5.2 | ok    |
+| 256 |  1024 | random     | wide   | zero-copy |        24.53 |    24.0 | ok    |
+| 256 |  1024 | random     | zc     | zero-copy |         5.36 |     5.2 | ok    |
+| 256 |  1024 | random     | zcw4   | zero-copy |        21.40 |    20.9 | ok    |
+| 256 |  1024 | random     | zcw8   | zero-copy |        21.39 |    20.9 | ok    |
+| 256 |  1024 | random     | zcw16  | zero-copy |        21.43 |    20.9 | ok    |
+| 256 |  1024 | random     | pool   | vram      |      1142.03 |  1115.3 | ok    |
+| 256 |  1024 | random     | wide   | vram      |       689.33 |   673.2 | ok    |
+
+Reference: bench_pcie streams about 12.8 GB/s over PCIe (zero-copy) and 394 GB/s from GPU memory.

@@ -1,0 +1,12 @@
+node: gpua001.delta.ncsa.illinois.edu, job 25136296
+name, memory.total [MiB], pcie.link.gen.max, pcie.link.width.max
+NVIDIA A100-SXM4-40GB, 40960 MiB, 4, 16
+               total        used        free      shared  buff/cache   available
+Mem:             251          47         133          22          96         203
+ulimit -l: unlimited
+OMP_NUM_THREADS=16 (the CPU gather of the pool path uses these threads)
+CPU(s):                                  64
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      1
+NUMA node(s):                            4
+cfg=large FRACS=0 0.05 0.1 0.2 0.35 METHODS=pool overlap zcw REPS=3

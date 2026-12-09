@@ -1,0 +1,16 @@
+config large, B=2048, tier cache fraction 0.35, hit 0.85
+method                                    K   ms/batch  samples/s  samples/s/GPU
+pool (35% cache, hit 0.85)                1     8.084     253343     253343
+pool overlap (35% cache, hit 0.85)        1     7.670     267014     267014
+zero-copy wide (35% cache, hit 0.85)      1    13.311     153858     153858
+all-resident, table-wise                  2     1.222    2028516    1014258
+all-resident, table-wise                  4     0.540    3830497     957624
+all-resident, table-wise                  8     0.464    4424478     553060
+all-resident, row-wise                    2     0.798    2567604    1283802
+all-resident, row-wise                    4     0.693    2969284     742321
+all-resident, row-wise                    8     0.875    2584664     323083
+
+best tiered path at K=1: pool overlap (35% cache, hit 0.85), 267014 samples/s
+  all-resident K=2: 1675461 samples/s = 6.27x the tiered path on 2x the GPUs (sharding is at least as efficient per GPU)
+  all-resident K=4: 3789084 samples/s = 14.19x the tiered path on 4x the GPUs (sharding is at least as efficient per GPU)
+  all-resident K=8: 4412842 samples/s = 16.53x the tiered path on 8x the GPUs (sharding is at least as efficient per GPU)

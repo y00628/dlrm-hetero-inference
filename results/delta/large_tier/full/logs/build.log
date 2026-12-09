@@ -1,0 +1,6 @@
+make: 'bin/hot_profile' is up to date.
+make: 'bin/gpu_tier_pool' is up to date.
+make: 'bin/gpu_tier_zerocopy' is up to date.
+make: 'bin/bench_pcie' is up to date.
+make: 'bin/bench_gather' is up to date.
+make: 'bin/trace_info' is up to date.
