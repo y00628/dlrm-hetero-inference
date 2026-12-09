@@ -1,0 +1,5 @@
+kernel: wide, 8 lookups in flight
+tables: 49.92 GB in mapped host memory, 68250000 rows (17.47 GB) cached on GPU
+timing on hold-out batches 30..59 only (HOLDOUT_FRAC=0.5)
+hit rate 0.847, cold rows per batch 260263
+PCIe zero-copy reads per batch: 66.63 MB; effective rate 5.46 GB/s (cold bytes / lookup kernel time; includes the hot-row work)

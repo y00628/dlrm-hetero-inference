@@ -29,8 +29,10 @@
 #   PARTS which parts to run (default "1 2 3"). All three need roughly 240 mgpu runs at REPS=3, so if one job does not
 #         fit the time limit, split it: PARTS="1 2" for correctness and the pooling sweep, PARTS=3 for scaling. To
 #         split part 3 further, use CFGS (large is added to it unless it is already listed; NOLARGE=1 leaves it out).
-#         The large runs (the Q3 data) alone: PARTS=3 CFGS=large. Several jobs can share one OUT: results are appended
-#         to the same scaling_r<n>.csv and run.log, so do not repeat a config that an earlier job already finished.
+#         The large runs (the Q3 data) alone: PARTS=3 CFGS=large. NOLARGE=1 also skips large in the part 1 check.
+#         Give every job its own OUT (the default is per job) and merge afterwards: two jobs that run at the same time
+#         and append to one CSV can write its header twice. A job that starts after another has finished may reuse its
+#         OUT, but do not repeat a config that is already complete.
 #         Raise the limit on the command line if needed: sbatch -t 03:00:00 ...
 #   OUT   output directory (default results/ncsa/final/job_<id>)
 #
@@ -107,6 +109,7 @@ echo "== 1. correctness"
 if want 1; then
 for c in "tiny:2 4" "small:2 4 8" "criteo:4 8" "large:8"; do
     name=${c%%:*}
+    [ "$name" = large ] && [ "${NOLARGE:-0}" = 1 ] && continue  # large needs cpu_ref on 50 GB: leave it to the large job
     Ks=${c#*:}
     kmax=${Ks##* }
     trace_ok "configs/$name.cfg" || { echo "skip $name: no trace"; continue; }

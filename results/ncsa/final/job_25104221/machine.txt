@@ -1,0 +1,29 @@
+node: gpuc04.delta.ncsa.illinois.edu, job 25104221
+index, name, memory.total [MiB]
+0, NVIDIA A100-SXM4-40GB, 40960 MiB
+1, NVIDIA A100-SXM4-40GB, 40960 MiB
+2, NVIDIA A100-SXM4-40GB, 40960 MiB
+3, NVIDIA A100-SXM4-40GB, 40960 MiB
+4, NVIDIA A100-SXM4-40GB, 40960 MiB
+5, NVIDIA A100-SXM4-40GB, 40960 MiB
+6, NVIDIA A100-SXM4-40GB, 40960 MiB
+7, NVIDIA A100-SXM4-40GB, 40960 MiB
+	[4mGPU0	GPU1	GPU2	GPU3	GPU4	GPU5	GPU6	GPU7	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+GPU0	 X 	NV12	NV12	NV12	NV12	NV12	NV12	NV12	48-55	3		N/A
+GPU1	NV12	 X 	NV12	NV12	NV12	NV12	NV12	NV12	48-55	3		N/A
+GPU2	NV12	NV12	 X 	NV12	NV12	NV12	NV12	NV12	16-23	1		N/A
+GPU3	NV12	NV12	NV12	 X 	NV12	NV12	NV12	NV12	16-23	1		N/A
+GPU4	NV12	NV12	NV12	NV12	 X 	NV12	NV12	NV12	112-119	7		N/A
+GPU5	NV12	NV12	NV12	NV12	NV12	 X 	NV12	NV12	112-119	7		N/A
+GPU6	NV12	NV12	NV12	NV12	NV12	NV12	 X 	NV12	80-87	5		N/A
+GPU7	NV12	NV12	NV12	NV12	NV12	NV12	NV12	 X 	80-87	5		N/A
+
+Legend:
+
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)
+  PIX  = Connection traversing at most a single PCIe bridge
+  NV#  = Connection traversing a bonded set of # NVLinks

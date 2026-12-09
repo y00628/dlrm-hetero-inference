@@ -1,0 +1,196 @@
+scaling embedding criteo   K=1  speedup  1.00  (0.116 ms)
+scaling embedding criteo   K=2  speedup  0.97  (0.119 ms)
+scaling embedding criteo   K=4  speedup  0.84  (0.137 ms)
+scaling embedding criteo   K=8  speedup  1.18  (0.098 ms)
+scaling embedding medium   K=1  speedup  1.00  (0.362 ms)
+scaling embedding medium   K=2  speedup  1.36  (0.265 ms)
+scaling embedding medium   K=4  speedup  1.51  (0.239 ms)
+scaling embedding medium   K=8  speedup  1.27  (0.284 ms)
+scaling embedding meta     K=1  speedup  1.00  (0.215 ms)
+scaling embedding meta     K=2  speedup  0.71  (0.305 ms)
+scaling embedding meta     K=4  speedup  0.56  (0.382 ms)
+scaling embedding meta     K=8  speedup  0.85  (0.254 ms)
+scaling embedding small    K=1  speedup  1.00  (0.141 ms)
+scaling embedding small    K=2  speedup  0.64  (0.221 ms)
+scaling embedding small    K=4  speedup  0.53  (0.266 ms)
+scaling embedding small    K=8  speedup  0.73  (0.194 ms)
+scaling total     criteo   K=1  speedup  1.00  (0.436 ms)
+scaling total     criteo   K=2  speedup  1.23  (0.353 ms)
+scaling total     criteo   K=4  speedup  1.31  (0.332 ms)
+scaling total     criteo   K=8  speedup  1.60  (0.272 ms)
+scaling total     medium   K=1  speedup  1.00  (0.953 ms)
+scaling total     medium   K=2  speedup  1.30  (0.736 ms)
+scaling total     medium   K=4  speedup  1.24  (0.772 ms)
+scaling total     medium   K=8  speedup  1.66  (0.573 ms)
+scaling total     meta     K=1  speedup  1.00  (0.500 ms)
+scaling total     meta     K=2  speedup  0.98  (0.509 ms)
+scaling total     meta     K=4  speedup  0.84  (0.597 ms)
+scaling total     meta     K=8  speedup  1.23  (0.406 ms)
+scaling total     small    K=1  speedup  1.00  (0.435 ms)
+scaling total     small    K=2  speedup  0.81  (0.535 ms)
+scaling total     small    K=4  speedup  0.95  (0.458 ms)
+scaling total     small    K=8  speedup  1.20  (0.364 ms)
+sharding total     criteo   K=1 table-wise 0.436 ms
+sharding total     criteo   K=2 table-wise 0.353 ms
+sharding total     criteo   K=4 table-wise 0.332 ms
+sharding total     criteo   K=8 table-wise 0.272 ms
+sharding total     criteo   K=1 row-wise   0.414 ms
+sharding total     criteo   K=2 row-wise   0.377 ms
+sharding total     criteo   K=4 row-wise   0.409 ms
+sharding total     criteo   K=8 row-wise   0.456 ms
+sharding embedding criteo   K=1 table-wise 0.116 ms
+sharding embedding criteo   K=2 table-wise 0.119 ms
+sharding embedding criteo   K=4 table-wise 0.137 ms
+sharding embedding criteo   K=8 table-wise 0.098 ms
+sharding embedding criteo   K=1 row-wise   0.074 ms
+sharding embedding criteo   K=2 row-wise   0.137 ms
+sharding embedding criteo   K=4 row-wise   0.199 ms
+sharding embedding criteo   K=8 row-wise   0.247 ms
+sharding total     large    K=2 table-wise 1.222 ms
+sharding total     large    K=4 table-wise 0.540 ms
+sharding total     large    K=8 table-wise 0.464 ms
+sharding total     large    K=2 row-wise   0.798 ms
+sharding total     large    K=4 row-wise   0.693 ms
+sharding total     large    K=8 row-wise   0.875 ms
+sharding embedding large    K=2 table-wise 0.319 ms
+sharding embedding large    K=4 table-wise 0.224 ms
+sharding embedding large    K=8 table-wise 0.231 ms
+sharding embedding large    K=2 row-wise   0.288 ms
+sharding embedding large    K=4 row-wise   0.282 ms
+sharding embedding large    K=8 row-wise   0.461 ms
+sharding total     medium   K=1 table-wise 0.953 ms
+sharding total     medium   K=2 table-wise 0.736 ms
+sharding total     medium   K=4 table-wise 0.772 ms
+sharding total     medium   K=8 table-wise 0.573 ms
+sharding total     medium   K=1 row-wise   0.915 ms
+sharding total     medium   K=2 row-wise   1.313 ms
+sharding total     medium   K=4 row-wise   0.922 ms
+sharding total     medium   K=8 row-wise   0.621 ms
+sharding embedding medium   K=1 table-wise 0.362 ms
+sharding embedding medium   K=2 table-wise 0.265 ms
+sharding embedding medium   K=4 table-wise 0.239 ms
+sharding embedding medium   K=8 table-wise 0.284 ms
+sharding embedding medium   K=1 row-wise   0.324 ms
+sharding embedding medium   K=2 row-wise   0.313 ms
+sharding embedding medium   K=4 row-wise   0.503 ms
+sharding embedding medium   K=8 row-wise   0.323 ms
+sharding total     meta     K=1 table-wise 0.500 ms
+sharding total     meta     K=2 table-wise 0.509 ms
+sharding total     meta     K=4 table-wise 0.597 ms
+sharding total     meta     K=8 table-wise 0.406 ms
+sharding total     meta     K=1 row-wise   0.490 ms
+sharding total     meta     K=2 row-wise   0.426 ms
+sharding total     meta     K=4 row-wise   0.444 ms
+sharding total     meta     K=8 row-wise   0.465 ms
+sharding embedding meta     K=1 table-wise 0.215 ms
+sharding embedding meta     K=2 table-wise 0.305 ms
+sharding embedding meta     K=4 table-wise 0.382 ms
+sharding embedding meta     K=8 table-wise 0.254 ms
+sharding embedding meta     K=1 row-wise   0.200 ms
+sharding embedding meta     K=2 row-wise   0.172 ms
+sharding embedding meta     K=4 row-wise   0.167 ms
+sharding embedding meta     K=8 row-wise   0.286 ms
+sharding total     small    K=1 table-wise 0.435 ms
+sharding total     small    K=2 table-wise 0.535 ms
+sharding total     small    K=4 table-wise 0.458 ms
+sharding total     small    K=8 table-wise 0.364 ms
+sharding total     small    K=1 row-wise   0.420 ms
+sharding total     small    K=2 row-wise   0.377 ms
+sharding total     small    K=4 row-wise   0.469 ms
+sharding total     small    K=8 row-wise   0.341 ms
+sharding embedding small    K=1 table-wise 0.141 ms
+sharding embedding small    K=2 table-wise 0.221 ms
+sharding embedding small    K=4 table-wise 0.266 ms
+sharding embedding small    K=8 table-wise 0.194 ms
+sharding embedding small    K=1 row-wise   0.126 ms
+sharding embedding small    K=2 row-wise   0.137 ms
+sharding embedding small    K=4 row-wise   0.274 ms
+sharding embedding small    K=8 row-wise   0.140 ms
+balance criteo   K=1 table-wise max/mean lookup 1.00  exchange 0.00 MB/batch
+balance criteo   K=2 table-wise max/mean lookup 1.01  exchange 6.82 MB/batch
+balance criteo   K=4 table-wise max/mean lookup 1.28  exchange 10.22 MB/batch
+balance criteo   K=8 table-wise max/mean lookup 1.25  exchange 11.93 MB/batch
+balance criteo   K=1 row-wise   max/mean lookup 1.00  exchange 0.00 MB/batch
+balance criteo   K=2 row-wise   max/mean lookup 1.11  exchange 13.63 MB/batch
+balance criteo   K=4 row-wise   max/mean lookup 1.29  exchange 40.89 MB/batch
+balance criteo   K=8 row-wise   max/mean lookup 1.20  exchange 95.42 MB/batch
+balance large    K=2 table-wise max/mean lookup 1.04  exchange 6.82 MB/batch
+balance large    K=4 table-wise max/mean lookup 1.10  exchange 10.22 MB/batch
+balance large    K=8 table-wise max/mean lookup 1.40  exchange 11.93 MB/batch
+balance large    K=2 row-wise   max/mean lookup 1.05  exchange 13.63 MB/batch
+balance large    K=4 row-wise   max/mean lookup 1.12  exchange 40.89 MB/batch
+balance large    K=8 row-wise   max/mean lookup 1.41  exchange 95.42 MB/batch
+balance medium   K=1 table-wise max/mean lookup 1.00  exchange 0.00 MB/batch
+balance medium   K=2 table-wise max/mean lookup 1.00  exchange 6.82 MB/batch
+balance medium   K=4 table-wise max/mean lookup 1.17  exchange 10.22 MB/batch
+balance medium   K=8 table-wise max/mean lookup 1.40  exchange 11.93 MB/batch
+balance medium   K=1 row-wise   max/mean lookup 1.00  exchange 0.00 MB/batch
+balance medium   K=2 row-wise   max/mean lookup 1.05  exchange 13.63 MB/batch
+balance medium   K=4 row-wise   max/mean lookup 1.17  exchange 40.89 MB/batch
+balance medium   K=8 row-wise   max/mean lookup 1.20  exchange 95.42 MB/batch
+balance meta     K=1 table-wise max/mean lookup 1.00  exchange 0.00 MB/batch
+balance meta     K=2 table-wise max/mean lookup 1.48  exchange 2.10 MB/batch
+balance meta     K=4 table-wise max/mean lookup 1.60  exchange 3.15 MB/batch
+balance meta     K=8 table-wise max/mean lookup 2.31  exchange 3.67 MB/batch
+balance meta     K=1 row-wise   max/mean lookup 1.00  exchange 0.00 MB/batch
+balance meta     K=2 row-wise   max/mean lookup 1.09  exchange 4.19 MB/batch
+balance meta     K=4 row-wise   max/mean lookup 1.16  exchange 12.58 MB/batch
+balance meta     K=8 row-wise   max/mean lookup 1.45  exchange 29.36 MB/batch
+balance small    K=1 table-wise max/mean lookup 1.00  exchange 0.00 MB/batch
+balance small    K=2 table-wise max/mean lookup 1.17  exchange 2.10 MB/batch
+balance small    K=4 table-wise max/mean lookup 1.34  exchange 3.15 MB/batch
+balance small    K=8 table-wise max/mean lookup 1.18  exchange 3.67 MB/batch
+balance small    K=1 row-wise   max/mean lookup 1.00  exchange 0.00 MB/batch
+balance small    K=2 row-wise   max/mean lookup 1.06  exchange 4.19 MB/batch
+balance small    K=4 row-wise   max/mean lookup 1.30  exchange 12.58 MB/batch
+balance small    K=8 row-wise   max/mean lookup 1.15  exchange 29.36 MB/batch
+balance tiny     K=4 table-wise max/mean lookup 1.10  exchange 0.10 MB/batch
+balance tiny     K=2 row-wise   max/mean lookup 1.00  exchange 0.13 MB/batch
+balance tiny     K=4 row-wise   max/mean lookup 1.04  exchange 0.39 MB/batch
+overlap criteo   K=1  serial 0.517 ms  overlap 0.436 ms  hidden 0.081 ms (1.19x)
+overlap criteo   K=2  serial 0.414 ms  overlap 0.353 ms  hidden 0.061 ms (1.17x)
+overlap criteo   K=4  serial 0.316 ms  overlap 0.332 ms  hidden -0.016 ms (0.95x)
+overlap criteo   K=8  serial 0.315 ms  overlap 0.272 ms  hidden 0.043 ms (1.16x)
+overlap large    K=2  serial 1.783 ms  overlap 1.222 ms  hidden 0.561 ms (1.46x)
+overlap large    K=4  serial 0.787 ms  overlap 0.540 ms  hidden 0.247 ms (1.46x)
+overlap large    K=8  serial 0.752 ms  overlap 0.464 ms  hidden 0.287 ms (1.62x)
+overlap medium   K=1  serial 1.059 ms  overlap 0.953 ms  hidden 0.106 ms (1.11x)
+overlap medium   K=2  serial 0.871 ms  overlap 0.736 ms  hidden 0.135 ms (1.18x)
+overlap medium   K=4  serial 0.640 ms  overlap 0.772 ms  hidden -0.132 ms (0.83x)
+overlap medium   K=8  serial 0.543 ms  overlap 0.573 ms  hidden -0.030 ms (0.95x)
+overlap meta     K=1  serial 0.607 ms  overlap 0.500 ms  hidden 0.107 ms (1.21x)
+overlap meta     K=2  serial 0.615 ms  overlap 0.509 ms  hidden 0.106 ms (1.21x)
+overlap meta     K=4  serial 0.552 ms  overlap 0.597 ms  hidden -0.044 ms (0.93x)
+overlap meta     K=8  serial 0.614 ms  overlap 0.406 ms  hidden 0.209 ms (1.51x)
+overlap small    K=1  serial 0.543 ms  overlap 0.435 ms  hidden 0.107 ms (1.25x)
+overlap small    K=2  serial 0.437 ms  overlap 0.535 ms  hidden -0.099 ms (0.82x)
+overlap small    K=4  serial 0.401 ms  overlap 0.458 ms  hidden -0.057 ms (0.88x)
+overlap small    K=8  serial 0.401 ms  overlap 0.364 ms  hidden 0.037 ms (1.10x)
+lsweep embedding K=4 L=  1  speedup 0.92
+lsweep embedding K=4 L=  2  speedup 0.76
+lsweep embedding K=4 L=  4  speedup 0.78
+lsweep embedding K=4 L=  8  speedup 0.64
+lsweep embedding K=4 L= 16  speedup 0.72
+lsweep embedding K=4 L= 32  speedup 0.44
+lsweep embedding K=4 L= 64  speedup 0.56
+lsweep embedding K=8 L=  1  speedup 0.75
+lsweep embedding K=8 L=  2  speedup 0.74
+lsweep embedding K=8 L=  4  speedup 0.65
+lsweep embedding K=8 L=  8  speedup 0.74
+lsweep embedding K=8 L= 16  speedup 0.76
+lsweep embedding K=8 L= 32  speedup 0.61
+lsweep embedding K=8 L= 64  speedup 1.41
+lsweep total     K=4 L=  1  speedup 1.34
+lsweep total     K=4 L=  2  speedup 1.23
+lsweep total     K=4 L=  4  speedup 1.32
+lsweep total     K=4 L=  8  speedup 1.03
+lsweep total     K=4 L= 16  speedup 1.17
+lsweep total     K=4 L= 32  speedup 0.66
+lsweep total     K=4 L= 64  speedup 0.69
+lsweep total     K=8 L=  1  speedup 1.26
+lsweep total     K=8 L=  2  speedup 1.21
+lsweep total     K=8 L=  4  speedup 1.16
+lsweep total     K=8 L=  8  speedup 1.18
+lsweep total     K=8 L= 16  speedup 1.25
+lsweep total     K=8 L= 32  speedup 0.84
+lsweep total     K=8 L= 64  speedup 1.77
