@@ -49,11 +49,15 @@ def agg(vals):
     return st.median(vals), min(vals), max(vals), len(vals)
 
 
+# B=2048 reruns on fast hosts (pinned >= 20 GB/s); files inside keep the original cfg name. --old-hosts ignores them.
+FAST_DIR = {"large_a0.8": "large_a0.8_fast", "large_a1.2": "large_a1.2_fast"}
+
+
 def load_tier(modal):
     """{(alpha, impl, variant): [total ms per repeat]}"""
     out = defaultdict(list)
     for a, cfg in ALPHA_CFG.items():
-        for f in sorted(glob.glob(f"{modal}/{cfg}/sweep_{cfg}_r*.csv")):
+        for f in sorted(glob.glob(f"{modal}/{FAST_DIR.get(cfg, cfg)}/sweep_{cfg}_r*.csv")):
             for r in csv.DictReader(open(f)):
                 if r["stage"] == "total" and r["impl"] in TIER:
                     out[(a, r["impl"], r["variant"])].append(float(r["median_ms"]))
@@ -65,7 +69,7 @@ def load_hits(modal):
     hits = {}
     for a, cfg in ALPHA_CFG.items():
         try:
-            text = open(f"{modal}/{cfg}/hot_profile_{cfg}.txt").read()
+            text = open(f"{modal}/{FAST_DIR.get(cfg, cfg)}/hot_profile_{cfg}.txt").read()
         except OSError:
             continue
         for m in re.finditer(r"^\s*(\d+)%\s+\d+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*$", text, re.M):
@@ -100,13 +104,17 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--batch", type=int, default=16384, choices=(2048, 16384),
                     help="2048: the report's batch size (configs large, large_a<alpha>; K=2,4 from mgpu/q3_b2048_40gb, no 80GB, no Q2 panel)")
+    ap.add_argument("--old-hosts", action="store_true",
+                    help="B=2048: use the first runs (alpha 0.8 and 1.2 K=1 on 11 GB/s hosts, alpha 1.0 sharded on an 11 GB/s host) instead of the fast-host reruns")
     args = ap.parse_args()
-    global B, ALPHA_CFG
+    global B, ALPHA_CFG, FAST_DIR
     B = args.batch
+    if B != 2048 or args.old_hosts:
+        FAST_DIR = {}
     if B == 2048:
         ALPHA_CFG = {a: ("large" if a == "1.0" else f"large_a{a}") for a in ALPHA_CFG}
     if B == 2048:
-        m40 = [args.multi40] if args.multi40 else [f"{args.modal}/mgpu/q3_b2048_40gb", f"{args.modal}/mgpu/q3_b2048_a1.0"]
+        m40 = [args.multi40] if args.multi40 else [f"{args.modal}/mgpu/q3_b2048_40gb", f"{args.modal}/mgpu/q3_b2048_a1.0" + ("" if args.old_hosts else "_fast")]
         m80 = args.multi80 or f"{args.modal}/mgpu/none_b2048"  # no 80GB run at B=2048
     else:
         m40 = [args.multi40] if args.multi40 else [f"{args.modal}/mgpu/q3_40gb", f"{args.modal}/mgpu/q3_40gb_hi_alpha", f"{args.modal}/mgpu/q3_40gb_a0.8"]
@@ -136,13 +144,13 @@ def main():
         med, lo, hi, _ = agg(v)
         return med, [[med - lo], [hi - med]]
 
-    # ---- headline: best K=1 tiered vs K=2/K=4 (40GB)
+    # ---- headline: best K=1 tiered vs K=2/K=4 (40GB), lines over the numeric alpha axis
     fig, ax = plt.subplots(figsize=(8, 4.8))
     series = ["K=1 tiered (best)", "K=2", "K=4"]
-    width = 0.26
-    for si, s in enumerate(series):
-        xs, ys, errs = [], [], [[], []]
-        for ai, a in enumerate(alphas):
+    offs = {"K=1 tiered (best)": (0, 1.15, "bottom"), "K=2": (0, 1.12, "bottom"), "K=4": (0, 0.88, "top")}
+    for s in series:
+        xs, ys = [], []
+        for a in alphas:
             if s == "K=1 tiered (best)":
                 key = best_tiered(tier, a)
                 v = tier.get(key) if key else None
@@ -150,22 +158,23 @@ def main():
                 v = multi["A100-40GB"].get((a, "table", int(s[2])))
             if not v:
                 continue
-            med, e = bar_err(v)
-            xs.append(ai + (si - 1) * width)
-            ys.append(med)
-            errs[0] += e[0]
-            errs[1] += e[1]
-        ax.bar(xs, ys, width, color=COLORS[s], label=s + (" (table-wise)" if s != "K=1 tiered (best)" else ""))
+            xs.append(float(a))
+            ys.append(st.median(v))
+        ax.plot(xs, ys, marker="o", color=COLORS[s], label=s + (" (table-wise)" if s != "K=1 tiered (best)" else ""))
+        dx, mul, va = offs[s]
         for x, y in zip(xs, ys):
-            ax.text(x + 0.02, y * 1.18, f"{y:.3g}", ha="center", va="bottom", fontsize=8)
+            ax.text(x, y * mul, f"{y:.3g}", ha="center", va=va, fontsize=8, color=COLORS[s])
     ax.set_yscale("log")
-    ax.set_xticks(range(len(alphas)))
-    ax.set_xticklabels([f"alpha={a}" for a in alphas])
-    ax.set_ylabel("ms per batch (log scale, lower is better)")
-    ax.set_title(f"large (49.9 GB), B={B}, A100-40GB on Modal: spill to CPU memory or to more GPUs?", fontsize=10)
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo / 1.3, hi * 1.3)  # headroom so the value labels are not clipped
+    ax.set_xticks([float(a) for a in alphas])
+    ax.set_xticklabels(alphas)
+    ax.set_xlabel("alpha")
+    ax.set_ylabel("latency (ms/batch)")
+    ax.set_title(f"large (49.9 GB), B={B}, A100-40GB on Modal", fontsize=10)
     ax.legend()
-    ax.grid(axis="y", alpha=0.3, which="both")
-    fig.text(0.01, 0.01, "median of 3 repeats; K=1 best = lowest median over pool / overlap / zero-copy at cache 0.1 and 0.35", fontsize=7)
+    ax.grid(alpha=0.3, which="both")
+    fig.text(0.01, 0.01, "Each point is the median of 3 repeats. K=1 tiered (best) is the fastest CPU-GPU tiering path (pool, pool + overlap or zero-copy) at a 10% or 35% GPU cache.", fontsize=7)
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     fig.savefig(f"{out}/q3_headline.png", dpi=150)
     plt.close(fig)

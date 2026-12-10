@@ -29,6 +29,7 @@ tables plus the CPU reference), MODAL_GPUS (GPUs per node, default 8; keep it eq
 """
 import glob
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -85,7 +86,11 @@ def nccl_home():
     return home
 
 
-@app.function(gpu=f"{GPU}:{NGPU}", memory=MEM_GB * 1024, cpu=32, timeout=TIMEOUT)
+class HostRejected(Exception):
+    """The node failed the --require-mem-gb / --min-pinned-gbps check; the function retries (see retries=) on a new node."""
+
+
+@app.function(gpu=f"{GPU}:{NGPU}", memory=MEM_GB * 1024, cpu=32, timeout=TIMEOUT, retries=modal.Retries(max_retries=5, initial_delay=0.0, backoff_coefficient=1.0))
 def run(
     cfgs: str = "medium_fit_b16384 medium_fit_a0.5_b16384 medium_fit_a1.2_b16384",
     ks: str = "1 2 4 8",
@@ -94,6 +99,7 @@ def run(
     check_cfgs: str = "small",
     budget_min: int = 330,
     require_mem_gb: int = 0,
+    min_pinned_gbps: float = 0.0,
 ):
     t_start = time.time()
     work = "/tmp/dlrm"
@@ -120,9 +126,9 @@ def run(
     want_gb = require_mem_gb
     mem_mib = [int(x) for x in subprocess.getoutput("nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits").split()]
     if want_gb and any(abs(m / 1024 - want_gb) > 4 for m in mem_mib):
-        msg = f"wrong GPU: wanted {want_gb} GB, got memory.total MiB = {mem_mib}. Nothing was run; relaunch to get another node."
+        msg = f"wrong GPU: wanted {want_gb} GB, got memory.total MiB = {mem_mib}"
         print(msg, flush=True)
-        return {"notes.txt": msg + "\n", "machine.txt": subprocess.getoutput("nvidia-smi -L") + "\n"}
+        raise HostRejected(msg)  # Modal retries on a new container
 
     stream("nvidia-smi -L; nvidia-smi topo -m; nvidia-smi nvlink -s | head -12; free -g | head -2; nproc", work, env, log)
     files["machine.txt"] = f"{GPU} x{ngpu_seen} {arch}\n" + "".join(log)
@@ -155,6 +161,13 @@ def run(
     pcie = []
     stream("./bin/bench_pcie 256", work, env, pcie)
     files["bench_pcie.txt"] = "".join(pcie)
+    if min_pinned_gbps:  # refuse a slow host before the long run (default 0 = no check)
+        m = re.search(r"Pinned Host-to-Device \(H2D\)\s*\|\s*([0-9.]+) GB/s", files["bench_pcie.txt"])
+        pinned = float(m.group(1)) if m else 0.0
+        if pinned < min_pinned_gbps:
+            msg = f"slow host: pinned H2D {pinned} GB/s < {min_pinned_gbps}"
+            print(msg, flush=True)
+            raise HostRejected(msg)  # Modal retries on a new container
 
     # 1. all-to-all bandwidth
     bench = []
@@ -253,11 +266,12 @@ def main(
     gpus: int = NGPU,
     tag: str = "q2",
     require_mem_gb: int = 0,
+    min_pinned_gbps: float = 0.0,
 ):
     """Starts the job with spawn() so it keeps running if this laptop sleeps (use `modal run --detach`)."""
     if gpus != NGPU:
         print(f"note: the node size is fixed when this file loads; run with MODAL_GPUS={gpus} (now {NGPU})")
-    c = run.spawn(cfgs, ks, modes, reps, check_cfgs, 330, require_mem_gb)
+    c = run.spawn(cfgs, ks, modes, reps, check_cfgs, 330, require_mem_gb, min_pinned_gbps)
     print(f"started: modal run scripts/modal/mgpu.py::fetch --tag {tag} --call-id {c.object_id}")
 
 
