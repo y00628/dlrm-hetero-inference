@@ -79,20 +79,25 @@ def read(path):
         return None
 
 
-@app.function(image=sweep_image, gpu=GPU, memory=MEM_GB * 1024, cpu=16, timeout=6 * 3600)
+
+class HostRejected(Exception):
+    """The node failed the --require-mem-gb / --min-pinned-gbps check; the function retries (see retries=) on a new node."""
+
+
+@app.function(image=sweep_image, gpu=GPU, memory=MEM_GB * 1024, cpu=16, timeout=6 * 3600, retries=modal.Retries(max_retries=5, initial_delay=0.0, backoff_coefficient=1.0))
 def sweep(cfg: str = "large", fracs: str = "0 0.01 0.05 0.1 0.25", reps: int = 1, min_pinned_gbps: float = 0.0, require_mem_gb: int = 0):
     work, arch, env = setup()
     if require_mem_gb:  # Modal sometimes serves an 80 GB A100 for an A100-40GB request
         mem = [int(x) for x in subprocess.getoutput("nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits").split()]
         if any(abs(m / 1024 - require_mem_gb) > 4 for m in mem):
-            return {"notes.txt": f"wrong GPU: wanted {require_mem_gb} GB, got memory.total MiB = {mem}. Nothing was run; relaunch.\n"}
+            raise HostRejected(f"wrong GPU: wanted {require_mem_gb} GB, got memory.total MiB = {mem}")  # Modal retries on a new container
     if min_pinned_gbps:  # Modal hosts differ 2x in PCIe speed (11 vs 26 GB/s): refuse a slow one before the long sweep
         stream("make bin/bench_pcie", work, env)
         _, out = stream("./bin/bench_pcie 256", work, env)
         m = re.search(r"Pinned Host-to-Device \(H2D\)\s*\|\s*([0-9.]+) GB/s", out)
         pinned = float(m.group(1)) if m else 0.0
         if pinned < min_pinned_gbps:
-            return {"notes.txt": f"slow host: pinned H2D {pinned} GB/s < {min_pinned_gbps}. Nothing was run; relaunch.\n", "bench_pcie.txt": out}
+            raise HostRejected(f"slow host: pinned H2D {pinned} GB/s < {min_pinned_gbps}")  # Modal retries on a new container
     print(f"sweep: cfg={cfg} fracs='{fracs}' reps={reps} arch={arch}", flush=True)
     files = {}
     for r in range(1, reps + 1):
@@ -148,10 +153,14 @@ def baseline(cfgs: str = "small medium_fit large", modes: str = "gpu cpu", reps:
     return files
 
 
-@app.function(image=sweep_image, gpu=GPU, memory=MEM_GB * 1024, cpu=16, timeout=2 * 3600)
-def gather(table_mbs: str = "2048 49000", d: int = 64, rows: int = 1048576, min_pinned_gbps: float = 0.0):
+@app.function(image=sweep_image, gpu=GPU, memory=MEM_GB * 1024, cpu=16, timeout=2 * 3600, retries=modal.Retries(max_retries=5, initial_delay=0.0, backoff_coefficient=1.0))
+def gather(table_mbs: str = "2048 49000", d: int = 64, rows: int = 1048576, min_pinned_gbps: float = 0.0, require_mem_gb: int = 0):
     """bench_gather at a small and a `large`-sized host table: the cost of random row gathers over pinned host memory."""
     work, arch, env = setup()
+    if require_mem_gb:  # Modal sometimes serves an 80 GB A100 for an A100-40GB request
+        mem = [int(x) for x in subprocess.getoutput("nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits").split()]
+        if any(abs(m / 1024 - require_mem_gb) > 4 for m in mem):
+            raise HostRejected(f"wrong GPU: wanted {require_mem_gb} GB, got memory.total MiB = {mem}")
     rc, _ = stream("make bin/bench_gather bin/bench_pcie", work, env)
     files = {"gpu.txt": f"{GPU} {arch}\n"}
     if rc != 0:
@@ -162,8 +171,7 @@ def gather(table_mbs: str = "2048 49000", d: int = 64, rows: int = 1048576, min_
     m = re.search(r"Pinned Host-to-Device \(H2D\)\s*\|\s*([0-9.]+) GB/s", out)
     pinned = float(m.group(1)) if m else 0.0
     if min_pinned_gbps and pinned < min_pinned_gbps:  # Modal hosts differ 2x in PCIe speed: stop at once on a slow one
-        files["notes.txt"] = f"slow host: pinned H2D {pinned} GB/s < {min_pinned_gbps}. Nothing else was run; relaunch.\n"
-        return files
+        raise HostRejected(f"slow host: pinned H2D {pinned} GB/s < {min_pinned_gbps}")  # Modal retries on a new container
     for mb in table_mbs.split():
         _, out = stream(f"./bin/bench_gather {mb} {rows} 32 {d}", work, env)
         files[f"bench_gather_{mb}mb.txt"] = out
@@ -203,7 +211,7 @@ def main(
         c = baseline.spawn(baseline_cfgs, baseline_modes, baseline_reps, large_reps)
         print(f"baseline started: modal run scripts/modal/large.py::fetch --job baseline --call-id {c.object_id}")
     if job == "gather":
-        c = gather.spawn(table_mbs, 64, 1048576, min_pinned_gbps)
+        c = gather.spawn(table_mbs, 64, 1048576, min_pinned_gbps, require_mem_gb)
         print(f"gather started: modal run scripts/modal/large.py::fetch --job gather --call-id {c.object_id}")
 
 
@@ -216,3 +224,19 @@ def fetch(job: str, call_id: str, cfg: str = "large", tag: str = ""):
         print("still running; try again later (live log: `modal app logs <app id>`, id from `modal app list`)")
         return
     save(files, tag or (cfg if job == "sweep" else "baseline" if job == "baseline" else "gather"))
+
+
+@app.local_entrypoint()
+def gather_until_good(tries: int = 10, min_pinned_gbps: float = 22.0, require_mem_gb: int = 40, tag: str = "gather_fast40"):
+    """Runs gather again on a new node until the node passes the host checks (spawn() calls did not retry on their own).
+    Needs this laptop awake: the loop runs locally, each attempt runs on Modal."""
+    for i in range(1, tries + 1):
+        try:
+            files = gather.remote("2048 49000", 64, 1048576, min_pinned_gbps, require_mem_gb)
+        except HostRejected as e:
+            print(f"attempt {i}/{tries} rejected: {e}", flush=True)
+            continue
+        save(files, tag)
+        print(f"attempt {i}: saved to results/modal/{tag}", flush=True)
+        return
+    print(f"no good node in {tries} attempts")

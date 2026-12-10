@@ -1,0 +1,26 @@
+A100-40GB x4 sm_80
+$ nvidia-smi -L; nvidia-smi topo -m; nvidia-smi nvlink -s | head -12; free -g | head -2; nproc
+GPU 0: NVIDIA A100-SXM4-40GB (UUID: GPU-1dc4f282-2f1e-2e98-30d0-71edadd70401)
+GPU 1: NVIDIA A100-SXM4-40GB (UUID: GPU-32f49d83-fd41-0146-91b0-8de8d7f95ed4)
+GPU 2: NVIDIA A100-SXM4-40GB (UUID: GPU-672e2c2d-2b26-230a-1b3e-4375f290933a)
+GPU 3: NVIDIA A100-SXM4-40GB (UUID: GPU-c06c0ef7-cb97-8ecf-fb9c-e49f3663192d)
+	[4mGPU0	GPU1	GPU2	GPU3	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+Failed to run topology matrix: Unknown Error
+
+GPU 0: NVIDIA A100-SXM4-40GB (UUID: GPU-1dc4f282-2f1e-2e98-30d0-71edadd70401)
+	 Link 0: 25 GB/s
+	 Link 1: 25 GB/s
+	 Link 2: 25 GB/s
+	 Link 3: 25 GB/s
+	 Link 4: 25 GB/s
+	 Link 5: 25 GB/s
+	 Link 6: 25 GB/s
+	 Link 7: 25 GB/s
+	 Link 8: 25 GB/s
+	 Link 9: 25 GB/s
+	 Link 10: 25 GB/s
+               total        used        free      shared  buff/cache   available
+Mem:            1600           0        1599           0           0        1599
+32
+[rc=0]
+cfgs='large' ks='2 4' modes='table rowwise' reps=3 elapsed=4 min
