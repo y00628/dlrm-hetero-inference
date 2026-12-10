@@ -1,0 +1,32 @@
+A100-40GB x1 sm_80
+$ nvidia-smi -L; nvidia-smi topo -m; nvidia-smi nvlink -s | head -12; free -g | head -2; nproc
+GPU 0: NVIDIA A100-SXM4-40GB (UUID: GPU-4ea4573b-fce1-ffa6-322b-e1628d4af576)
+	[4mGPU0	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+GPU0	 X 				N/A
+
+Legend:
+
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)
+  PIX  = Connection traversing at most a single PCIe bridge
+  NV#  = Connection traversing a bonded set of # NVLinks
+GPU 0: NVIDIA A100-SXM4-40GB (UUID: GPU-4ea4573b-fce1-ffa6-322b-e1628d4af576)
+	 Link 0: 25 GB/s
+	 Link 1: 25 GB/s
+	 Link 2: 25 GB/s
+	 Link 3: 25 GB/s
+	 Link 4: 25 GB/s
+	 Link 5: 25 GB/s
+	 Link 6: 25 GB/s
+	 Link 7: 25 GB/s
+	 Link 8: 25 GB/s
+	 Link 9: 25 GB/s
+	 Link 10: 25 GB/s
+               total        used        free      shared  buff/cache   available
+Mem:            1024           0        1023           0           0        1023
+32
+[rc=0]
+cfgs='medium_fit_b16384' ks='1' modes='table' reps=3 elapsed=3 min

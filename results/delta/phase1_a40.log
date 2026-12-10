@@ -1,0 +1,225 @@
+env: ARCH=sm_80 GPU_TYPE=a40 WORK=/u/ylin33/dlrm-work OMP_NUM_THREADS=128 nvcc=/usr/local/cuda/bin/nvcc
+env: NCCL_HOME=/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/comm_libs/13.2/nccl data -> /u/ylin33/dlrm-work/traces
+== node: gpub074.delta.ncsa.illinois.edu, job 25109109
+name, memory.total [MiB], pcie.link.gen.max, pcie.link.width.max
+NVIDIA A40, 46068 MiB, 4, 16
+               total        used        free      shared  buff/cache   available
+Mem:             251          38         126          11         101         213
+unlimited
+mkdir -p bin
+mkdir -p bin
+mkdir -p bin
+CC -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/trace_info.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/trace_info
+CC -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/check.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/check
+mkdir -p bin
+CC -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/ref/cpu_ref.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/cpu_ref
+CC -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/hot_profile.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/hot_profile
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/gpu/gpu_single.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/gpu_single -lgomp
+mkdir -p bin
+mkdir -p bin
+mkdir -p bin
+mkdir -p bin
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/gpu/gpu_tier_pool.cu src/cpu/cold_pool.cpp src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/gpu_tier_pool -lgomp -L/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -Xlinker -rpath,/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -lcublas
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/gpu/gpu_tier_zerocopy.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/gpu_tier_zerocopy -lgomp -L/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -Xlinker -rpath,/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -lcublas
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/gpu/gpu_e2e.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/gpu_e2e -lgomp -L/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -Xlinker -rpath,/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -lcublas
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/tools/bench_pcie.cu -o bin/bench_pcie
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/tools/bench_gather.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/bench_gather -lgomp
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80  -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma -DMGPU_EMUL src/multigpu/shard.cpp src/multigpu/exchange.cu src/multigpu/mgpu_table.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/mgpu_table_emul -lgomp -L/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -Xlinker -rpath,/opt/nvidia/hpc_sdk/Linux_x86_64/26.5/math_libs/13.2/lib64 -lcublas -lpthread
+== build
+  make ok
+
+== part 1: correctness vs the CPU reference (pooled embeddings and final CTR)
+  tiny: trace missing or broken, regenerating
+-- tiny
+PASS: tiny: gpu_single == reference (batch 0)
+PASS: tiny: gpu_single == reference (batch 1)
+PASS: tiny: gpu_e2e CTR == reference (batch 0)
+PASS: tiny: gpu_e2e CTR == reference (batch 1)
+PASS: tiny: gpu_tier_pool cache=0 == reference (batch 0)
+PASS: tiny: gpu_tier_pool cache=0 == reference (batch 1)
+PASS: tiny: gpu_tier_pool cache=0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_pool cache=0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_pool --overlap cache=0 == serial on every batch
+PASS: tiny: gpu_tier_pool --overlap cache=0 == reference (batch 0)
+PASS: tiny: gpu_tier_pool --overlap cache=0 == reference (batch 1)
+PASS: tiny: gpu_tier_pool --overlap cache=0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_pool --overlap cache=0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy cache=0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy cache=0 == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy cache=0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy cache=0 CTR == reference (batch 1)
+PASS: tiny: pool == zerocopy at cache=0 (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_pool cache=0.25 == reference (batch 0)
+PASS: tiny: gpu_tier_pool cache=0.25 == reference (batch 1)
+PASS: tiny: gpu_tier_pool cache=0.25 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_pool cache=0.25 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_pool --overlap cache=0.25 == serial on every batch
+PASS: tiny: gpu_tier_pool --overlap cache=0.25 == reference (batch 0)
+PASS: tiny: gpu_tier_pool --overlap cache=0.25 == reference (batch 1)
+PASS: tiny: gpu_tier_pool --overlap cache=0.25 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_pool --overlap cache=0.25 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy cache=0.25 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy cache=0.25 == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy cache=0.25 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy cache=0.25 CTR == reference (batch 1)
+PASS: tiny: pool == zerocopy at cache=0.25 (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0.25 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0.25 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0.25 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0.25 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=0.25 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0.25 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0.25 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0.25 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0.25 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=0.25 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0.25 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0.25 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0.25 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0.25 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=0.25 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_pool cache=1.0 == reference (batch 0)
+PASS: tiny: gpu_tier_pool cache=1.0 == reference (batch 1)
+PASS: tiny: gpu_tier_pool cache=1.0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_pool cache=1.0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_pool --overlap cache=1.0 == serial on every batch
+PASS: tiny: gpu_tier_pool --overlap cache=1.0 == reference (batch 0)
+PASS: tiny: gpu_tier_pool --overlap cache=1.0 == reference (batch 1)
+PASS: tiny: gpu_tier_pool --overlap cache=1.0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_pool --overlap cache=1.0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy cache=1.0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy cache=1.0 == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy cache=1.0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy cache=1.0 CTR == reference (batch 1)
+PASS: tiny: pool == zerocopy at cache=1.0 (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=1.0 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=1.0 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=1.0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=1.0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=4 cache=1.0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=1.0 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=1.0 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=1.0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=1.0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=8 cache=1.0 CTR == reference (batch 1)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=1.0 == scalar kernel (batch 0, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=1.0 == scalar kernel (batch 1, tolerance 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=1.0 == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=1.0 CTR == reference (batch 0)
+PASS: tiny: gpu_tier_zerocopy --wide=16 cache=1.0 CTR == reference (batch 1)
+  small: trace missing or broken, regenerating
+-- small
+PASS: small: gpu_single == reference (batch 0)
+PASS: small: gpu_single == reference (batch 1)
+PASS: small: gpu_e2e CTR == reference (batch 0)
+PASS: small: gpu_e2e CTR == reference (batch 1)
+PASS: small: gpu_tier_pool cache=0 == reference (batch 0)
+PASS: small: gpu_tier_pool cache=0 == reference (batch 1)
+PASS: small: gpu_tier_pool cache=0 CTR == reference (batch 0)
+PASS: small: gpu_tier_pool cache=0 CTR == reference (batch 1)
+PASS: small: gpu_tier_pool --overlap cache=0 == serial on every batch
+PASS: small: gpu_tier_pool --overlap cache=0 == reference (batch 0)
+PASS: small: gpu_tier_pool --overlap cache=0 == reference (batch 1)
+PASS: small: gpu_tier_pool --overlap cache=0 CTR == reference (batch 0)
+PASS: small: gpu_tier_pool --overlap cache=0 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy cache=0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy cache=0 == reference (batch 1)
+PASS: small: gpu_tier_zerocopy cache=0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy cache=0 CTR == reference (batch 1)
+PASS: small: pool == zerocopy at cache=0 (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0 CTR == reference (batch 1)
+PASS: small: gpu_tier_pool cache=0.25 == reference (batch 0)
+PASS: small: gpu_tier_pool cache=0.25 == reference (batch 1)
+PASS: small: gpu_tier_pool cache=0.25 CTR == reference (batch 0)
+PASS: small: gpu_tier_pool cache=0.25 CTR == reference (batch 1)
+PASS: small: gpu_tier_pool --overlap cache=0.25 == serial on every batch
+PASS: small: gpu_tier_pool --overlap cache=0.25 == reference (batch 0)
+PASS: small: gpu_tier_pool --overlap cache=0.25 == reference (batch 1)
+PASS: small: gpu_tier_pool --overlap cache=0.25 CTR == reference (batch 0)
+PASS: small: gpu_tier_pool --overlap cache=0.25 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy cache=0.25 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy cache=0.25 == reference (batch 1)
+PASS: small: gpu_tier_zerocopy cache=0.25 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy cache=0.25 CTR == reference (batch 1)
+PASS: small: pool == zerocopy at cache=0.25 (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0.25 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0.25 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0.25 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0.25 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=0.25 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0.25 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0.25 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0.25 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0.25 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=0.25 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0.25 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0.25 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0.25 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0.25 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=0.25 CTR == reference (batch 1)
+PASS: small: gpu_tier_pool cache=1.0 == reference (batch 0)
+PASS: small: gpu_tier_pool cache=1.0 == reference (batch 1)
+PASS: small: gpu_tier_pool cache=1.0 CTR == reference (batch 0)
+PASS: small: gpu_tier_pool cache=1.0 CTR == reference (batch 1)
+PASS: small: gpu_tier_pool --overlap cache=1.0 == serial on every batch
+PASS: small: gpu_tier_pool --overlap cache=1.0 == reference (batch 0)
+PASS: small: gpu_tier_pool --overlap cache=1.0 == reference (batch 1)
+PASS: small: gpu_tier_pool --overlap cache=1.0 CTR == reference (batch 0)
+PASS: small: gpu_tier_pool --overlap cache=1.0 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy cache=1.0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy cache=1.0 == reference (batch 1)
+PASS: small: gpu_tier_zerocopy cache=1.0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy cache=1.0 CTR == reference (batch 1)
+PASS: small: pool == zerocopy at cache=1.0 (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=1.0 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=1.0 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=1.0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=1.0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=4 cache=1.0 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=1.0 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=1.0 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=1.0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=1.0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=8 cache=1.0 CTR == reference (batch 1)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=1.0 == scalar kernel (batch 0, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=1.0 == scalar kernel (batch 1, tolerance 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=1.0 == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=1.0 CTR == reference (batch 0)
+PASS: small: gpu_tier_zerocopy --wide=16 cache=1.0 CTR == reference (batch 1)
+
+correctness: 182 passed, 0 failed
+
+RESULT: correctness 182 passed, 0 failed
+results in /u/ylin33/dlrm-work/phase1_out (copy what you want into results/ncsa/ and commit it from the login node)

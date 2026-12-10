@@ -1,0 +1,17 @@
+$ ./bin/bench_pcie 256
+======================================================================
+PCIe & Memory Bandwidth Microbenchmark
+Device: NVIDIA A100-SXM4-40GB (SM 8.0, 42.4 GB VRAM)
+Buffer size: 256 MB (20 iterations per test)
+======================================================================
+
+| Transfer Mode                        | Measured Bandwidth | Latency per 256 MB |
+|:-------------------------------------|-------------------:|--------------------:|
+| GPU VRAM Read/Write (Coalesced)      |         1382.25 GB/s |            0.39 ms |
+| PCIe Pageable Host-to-Device (H2D)   |            5.04 GB/s |           53.30 ms |
+| PCIe Pinned Host-to-Device (H2D)     |           11.24 GB/s |           23.88 ms |
+| PCIe Zero-Copy GPU Kernel Read       |           11.23 GB/s |           23.90 ms |
+======================================================================
+Ratio r = BW_VRAM / BW_PCIe_Pinned: 122.96x
+======================================================================
+[rc=0]

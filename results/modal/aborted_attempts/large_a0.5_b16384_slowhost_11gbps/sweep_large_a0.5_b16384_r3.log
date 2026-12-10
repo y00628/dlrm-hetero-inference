@@ -1,0 +1,46 @@
+== build
+  make ok
+
+== part 2: measurements
+-- bench_pcie (256 MB) and PCIe link
+link gen seen during bench_pcie: 4 (x16); max supported: NVIDIA A100-SXM4-40GB, 4, 16
+| Transfer Mode                        | Measured Bandwidth | Latency per 256 MB |
+|:-------------------------------------|-------------------:|--------------------:|
+| GPU VRAM Read/Write (Coalesced)      |         1377.53 GB/s |            0.39 ms |
+| PCIe Pageable Host-to-Device (H2D)   |            4.74 GB/s |           56.64 ms |
+| PCIe Pinned Host-to-Device (H2D)     |           11.21 GB/s |           23.95 ms |
+| PCIe Zero-Copy GPU Kernel Read       |           11.19 GB/s |           23.99 ms |
+-- large_a0.5_b16384: hot-row profile
+     cache  rows cached        GB hit in-sample hit hold-out
+       10%     19500000     4.992        0.384        0.262
+       35%     68250000    17.472        0.773        0.512
+
+(a cache larger than the file holds only the listed rows, same as gpu_tier_pool would load it)
+FAILED (exit 0, /tmp/yosenl-data/phase1_r3/sweep/large_a0.5_b16384/gs.log)
+      CUDA error at src/gpu/gpu_single.cu:33: out of memory
+  (gpu_single failed for large_a0.5_b16384)
+FAILED (exit 0, /tmp/yosenl-data/phase1_r3/sweep/large_a0.5_b16384/e2e.log)
+      CUDA error at src/gpu/gpu_e2e.cu:33: out of memory
+  (gpu_e2e failed for large_a0.5_b16384)
+   cache=0.1   pool: hit rate 0.262    zerocopy: ok    zerocopy wide: ok    pool overlap: ok
+   cache=0.35  pool: hit rate 0.512    zerocopy: ok    zerocopy wide: ok    pool overlap: ok
+
+# Phase 1 results: pool vs zero-copy
+
+PCIe link: link gen seen during bench_pcie: 4 (x16); max supported: NVIDIA A100-SXM4-40GB, 4, 16
+
+## large_a0.5_b16384
+
+Totals below are end-to-end (embedding + dense stage).
+
+| cache | hit rate | pool total ms | pool cpu_gather | pool h2d | pool lookup | pool dense ms | pool overlap ms | pool H2D payload MB | cold rows as raw MB | zc total ms | zc lookup ms | zc dense ms | zc PCIe MB | zc GB/s | zc wide ms | faster | faster vs overlap |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:--|:--|
+| 10% | 0.262 | 159.26 | 145.71 | 11.22 | 1.08 | 1.83 | 147.97 | 125.02 | 2576.74 | 915.81 | 901.72 | 1.57 | 2576.74 | 2.86 | 468.63 | pool 2.94x | pool 3.17x |
+| 35% | 0.512 | 128.63 | 112.85 | 12.42 | 1.90 | 1.83 | 113.41 | 138.68 | 1702.79 | 619.77 | 611.37 | 1.50 | 1702.79 | 2.79 | 317.46 | pool 2.47x | pool 2.80x |
+
+Notes: `zc wide ms` is gpu_tier_zerocopy --wide (float4 loads, 8 lookups in flight); the other `zc` columns are the scalar kernel. `faster` compares serial pool with the wide kernel (the scalar kernel when a run has no wide row); `faster vs overlap` compares pool --overlap with it. `pool overlap ms` is the steady-state time per batch with batches pipelined (gpu_tier_pool --overlap); the other totals are per-batch latency with no pipelining. The pool dense column includes the bottom MLP, which overlaps with the CPU gather, so it is not additive with cpu_gather. Times are medians per batch over 50 batches after 5 warm-up batches. `pool H2D payload MB` is what is calculated from copy sizes (hot slots, offsets and one partial sum per bag); `cold rows as raw MB` is the logical cold-vector payload, excluding metadata and cache effects, not measured bus traffic. The hot list is ranked on the first half of the trace; sweeps run with HOLDOUT_FRAC=0.5 time only the second half, so hit rates are hold-out rates (older runs cycled through all batches and were slightly optimistic).
+
+
+copied to /tmp/repo_out_r3/ (in the repo; commit it yourself). Per-run CSVs and logs stay in /tmp/yosenl-data/phase1_r3.
+
+RESULT: correctness 0 passed, 0 failed

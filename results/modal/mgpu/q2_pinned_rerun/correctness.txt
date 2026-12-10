@@ -1,0 +1,21 @@
+PASS: small gpu_e2e pooled b0
+PASS: small gpu_e2e ctr b0
+PASS: small gpu_e2e pooled b1
+PASS: small gpu_e2e ctr b1
+PASS: small K=2 table pooled b0
+PASS: small K=2 table ctr b0
+PASS: small K=2 table pooled b1
+PASS: small K=2 table ctr b1
+PASS: small K=2 rowwise pooled b0
+PASS: small K=2 rowwise ctr b0
+PASS: small K=2 rowwise pooled b1
+PASS: small K=2 rowwise ctr b1
+PASS: small K=4 table pooled b0
+PASS: small K=4 table ctr b0
+PASS: small K=4 table pooled b1
+PASS: small K=4 table ctr b1
+PASS: small K=4 rowwise pooled b0
+PASS: small K=4 rowwise ctr b0
+PASS: small K=4 rowwise pooled b1
+PASS: small K=4 rowwise ctr b1
+correctness: 20 passed, 0 failed

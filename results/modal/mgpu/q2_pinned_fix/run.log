@@ -1,0 +1,51 @@
+$ make bin/mgpu_table_nccl bin/gpu_e2e bin/cpu_ref bin/check bin/bench_alltoall bin/bench_pcie bin/trace_info
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/multigpu/shard.cpp src/multigpu/exchange.cu src/multigpu/mgpu_table.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/mgpu_table_nccl -lgomp -lcublas -lpthread -I/usr/local/lib/python3.11/site-packages/nvidia/nccl/include -L/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -Xlinker -rpath,/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -lnccl
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/gpu/gpu_e2e.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/gpu_e2e -lgomp -lcublas
+mkdir -p bin
+g++ -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/ref/cpu_ref.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/cpu_ref
+mkdir -p bin
+g++ -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/check.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/check
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/tools/bench_alltoall.cu src/multigpu/shard.cpp src/multigpu/exchange.cu -o bin/bench_alltoall -lgomp -lpthread -I/usr/local/lib/python3.11/site-packages/nvidia/nccl/include -L/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -Xlinker -rpath,/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -lnccl
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/tools/bench_pcie.cu -o bin/bench_pcie
+mkdir -p bin
+g++ -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/trace_info.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/trace_info
+[rc=0]
+$ python tools/gen_trace.py configs/small.cfg
+wrote data/small.trace (136.2 MB)
+[rc=0]
+$ ./bin/cpu_ref configs/small.cfg /tmp/ref.csv > /dev/null
+[rc=0]
+$ python tools/gen_trace.py configs/medium_fit_b16384.cfg
+wrote data/medium_fit_b16384.trace (2283.3 MB)
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv
+tables: 6.66 GB on GPU
+medium_fit_b16384: median 5.59 ms/batch (B=16384) -> 2932792 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 1 
+mgpu_table_nccl medium_fit_b16384 K=1: median 5.95 ms/batch (B=16384) -> 2751642 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 2.098 ms, exchange 0.435 ms, embedding 2.538 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv
+tables: 6.66 GB on GPU
+medium_fit_b16384: median 5.54 ms/batch (B=16384) -> 2957318 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 1 
+mgpu_table_nccl medium_fit_b16384 K=1: median 5.53 ms/batch (B=16384) -> 2961059 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.965 ms, exchange 0.378 ms, embedding 2.345 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv
+tables: 6.66 GB on GPU
+medium_fit_b16384: median 5.78 ms/batch (B=16384) -> 2835657 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 1 
+mgpu_table_nccl medium_fit_b16384 K=1: median 5.95 ms/batch (B=16384) -> 2755566 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 2.095 ms, exchange 0.434 ms, embedding 2.535 ms
+[rc=0]

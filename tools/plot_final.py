@@ -193,7 +193,7 @@ def cmd_scaling(a):
                             es[0] += e[0]
                             es[1] += e[1]
                             lines.append(f"sharding {stage:9s} {c:8s} K={k} {lab:10s} {med(v):.3f} ms")
-                    ax.bar(xs, ys, width=0.38, color=col, yerr=es, capsize=2, label=lab)
+                    ax.bar(xs, ys, width=0.38, color=col, label=lab)  # no error bars
                 ax.set_xticks(range(len(ks)))
                 ax.set_xticklabels(ks)
                 ax.set_xlabel("GPUs")
@@ -362,14 +362,13 @@ def cmd_q3(a):
         thr = [B / x * 1e3 for x in v]
         t, lo, hi = med(thr), min(thr), max(thr)
         for ax, scale in ((axes[0], 1), (axes[1], K)):
-            ax.errorbar([K], [t / scale], yerr=[[t / scale - lo / scale], [hi / scale - t / scale]], marker=mk, color=col,
-                        capsize=3, linestyle="none", label=None if lab in seen else lab)
+            ax.plot([K], [t / scale], marker=mk, color=col, linestyle="none", label=None if lab in seen else lab)  # no error bars (q3 figure)
         seen.add(lab)
         lines.append(f"{lab[:40]:40s} {K:2d}  {med(v):8.3f}  {t:9.0f}  {t / K:9.0f}")
     for impl, lab, col in ((TABLE, "all-resident, table-wise", C_TABLE), (ROW, "all-resident, row-wise", C_ROW)):
         for ax, per in ((axes[0], False), (axes[1], True)):
             xs = sorted(p[3] for p in pts if p[0] == lab)
-            ys = [B / med(p[4]) * 1e3 / (p[3] if per else 1) for x in xs for p in pts if p[0] == lab and p[3] == x]
+            ys = [med([B / x * 1e3 for x in p[4]]) / (p[3] if per else 1) for x in xs for p in pts if p[0] == lab and p[3] == x]  # same value as the dot: median of per-repeat throughput
             if len(xs) > 1:
                 ax.plot(xs, ys, color=col, lw=1)
     for ax, yl in ((axes[0], "samples/s"), (axes[1], "samples/s per GPU")):

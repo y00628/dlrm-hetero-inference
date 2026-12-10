@@ -1,0 +1,440 @@
+$ make bin/mgpu_table_nccl bin/gpu_e2e bin/cpu_ref bin/check bin/bench_alltoall bin/bench_pcie bin/trace_info
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/multigpu/shard.cpp src/multigpu/exchange.cu src/multigpu/mgpu_table.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/mgpu_table_nccl -lgomp -lcublas -lpthread -I/usr/local/lib/python3.11/site-packages/nvidia/nccl/include -L/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -Xlinker -rpath,/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -lnccl
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/gpu/gpu_e2e.cu src/gpu/dense.cu src/gpu/embedding.cu src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/gpu_e2e -lgomp -lcublas
+mkdir -p bin
+g++ -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/ref/cpu_ref.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/cpu_ref
+mkdir -p bin
+g++ -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/check.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/check
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/tools/bench_alltoall.cu src/multigpu/shard.cpp src/multigpu/exchange.cu -o bin/bench_alltoall -lgomp -lpthread -I/usr/local/lib/python3.11/site-packages/nvidia/nccl/include -L/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -Xlinker -rpath,/usr/local/lib/python3.11/site-packages/nvidia/nccl/lib -lnccl
+mkdir -p bin
+nvcc -O3 -std=c++17 -arch=sm_80 -ccbin /usr/bin/g++-11 -Iinclude -Xcompiler -fopenmp,-mavx2,-mfma src/tools/bench_pcie.cu -o bin/bench_pcie
+mkdir -p bin
+g++ -O3 -std=c++17 -Wall -fopenmp -mavx2 -mfma -Iinclude src/tools/trace_info.cpp src/common/config.cpp src/common/trace.cpp src/common/timing.cpp src/common/check.cpp -o bin/trace_info
+[rc=0]
+$ python tools/gen_trace.py configs/small.cfg
+wrote data/small.trace (136.2 MB)
+[rc=0]
+$ ./bin/cpu_ref configs/small.cfg /tmp/ref.csv > /dev/null
+[rc=0]
+$ ./bin/gpu_e2e configs/small.cfg /tmp/check_e2e.csv
+tables: 2.05 GB on GPU
+small: median 0.61 ms/batch (B=2048) -> 3374098 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/small.cfg /tmp/check.csv --gpus 2 
+mgpu_table_nccl small K=2: median 0.43 ms/batch (B=2048) -> 4765606 samples/s
+  exchange: 2.10 MB/batch across GPUs
+  rank 0: 4 tables, 1024 samples, lookup 0.074 ms, exchange 0.078 ms, embedding 0.156 ms
+  rank 1: 4 tables, 1024 samples, lookup 0.074 ms, exchange 0.054 ms, embedding 0.133 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/small.cfg /tmp/check.csv --gpus 2 --rowwise
+mgpu_row_nccl small K=2: median 0.43 ms/batch (B=2048) -> 4813082 samples/s
+  exchange: 4.19 MB/batch across GPUs
+  rank 0: 8 tables, 1024 samples, lookup 0.072 ms, exchange 0.076 ms, embedding 0.153 ms
+  rank 1: 8 tables, 1024 samples, lookup 0.071 ms, exchange 0.063 ms, embedding 0.140 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/small.cfg /tmp/check.csv --gpus 4 
+mgpu_table_nccl small K=4: median 0.38 ms/batch (B=2048) -> 5394059 samples/s
+  exchange: 3.15 MB/batch across GPUs
+  rank 0: 2 tables, 512 samples, lookup 0.041 ms, exchange 0.100 ms, embedding 0.144 ms
+  rank 1: 2 tables, 512 samples, lookup 0.041 ms, exchange 0.071 ms, embedding 0.122 ms
+  rank 2: 2 tables, 512 samples, lookup 0.042 ms, exchange 0.048 ms, embedding 0.095 ms
+  rank 3: 2 tables, 512 samples, lookup 0.041 ms, exchange 0.093 ms, embedding 0.140 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/small.cfg /tmp/check.csv --gpus 4 --rowwise
+mgpu_row_nccl small K=4: median 0.43 ms/batch (B=2048) -> 4784711 samples/s
+  exchange: 12.58 MB/batch across GPUs
+  rank 0: 8 tables, 512 samples, lookup 0.046 ms, exchange 0.133 ms, embedding 0.183 ms
+  rank 1: 8 tables, 512 samples, lookup 0.047 ms, exchange 0.103 ms, embedding 0.157 ms
+  rank 2: 8 tables, 512 samples, lookup 0.047 ms, exchange 0.092 ms, embedding 0.144 ms
+  rank 3: 8 tables, 512 samples, lookup 0.044 ms, exchange 0.136 ms, embedding 0.183 ms
+[rc=0]
+$ python tools/gen_trace.py configs/medium_fit_b16384.cfg
+wrote data/medium_fit_b16384.trace (2283.3 MB)
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv
+tables: 6.66 GB on GPU
+medium_fit_b16384: median 8.07 ms/batch (B=16384) -> 2031338 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 1 
+mgpu_table_nccl medium_fit_b16384 K=1: median 8.45 ms/batch (B=16384) -> 1939101 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 2.092 ms, exchange 0.434 ms, embedding 2.532 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=1: median 8.20 ms/batch (B=16384) -> 1997952 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.961 ms, exchange 0.155 ms, embedding 2.119 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 2 
+mgpu_table_nccl medium_fit_b16384 K=2: median 4.48 ms/batch (B=16384) -> 3654657 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 1.015 ms, exchange 0.399 ms, embedding 1.413 ms
+  rank 1: 13 tables, 8192 samples, lookup 1.016 ms, exchange 0.411 ms, embedding 1.428 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=2: median 4.70 ms/batch (B=16384) -> 3483864 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 1.148 ms, exchange 0.416 ms, embedding 1.569 ms
+  rank 1: 26 tables, 8192 samples, lookup 1.064 ms, exchange 0.497 ms, embedding 1.582 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 4 
+mgpu_table_nccl medium_fit_b16384 K=4: median 3.60 ms/batch (B=16384) -> 4555289 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.539 ms, exchange 1.347 ms, embedding 1.863 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.542 ms, exchange 0.236 ms, embedding 0.782 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.469 ms, exchange 0.543 ms, embedding 1.009 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.465 ms, exchange 1.560 ms, embedding 2.028 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r1.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=4: median 4.09 ms/batch (B=16384) -> 4010166 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.564 ms, exchange 1.647 ms, embedding 2.270 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.560 ms, exchange 0.503 ms, embedding 1.090 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.629 ms, exchange 0.492 ms, embedding 1.122 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.626 ms, exchange 1.736 ms, embedding 2.364 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv
+tables: 6.66 GB on GPU
+medium_fit_b16384: median 8.13 ms/batch (B=16384) -> 2016055 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 1 
+mgpu_table_nccl medium_fit_b16384 K=1: median 8.03 ms/batch (B=16384) -> 2039276 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.963 ms, exchange 0.377 ms, embedding 2.343 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=1: median 8.17 ms/batch (B=16384) -> 2005138 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 2.093 ms, exchange 0.156 ms, embedding 2.255 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 2 
+mgpu_table_nccl medium_fit_b16384 K=2: median 4.48 ms/batch (B=16384) -> 3655862 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 1.015 ms, exchange 0.413 ms, embedding 1.427 ms
+  rank 1: 13 tables, 8192 samples, lookup 1.016 ms, exchange 0.398 ms, embedding 1.419 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=2: median 4.72 ms/batch (B=16384) -> 3472483 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 1.154 ms, exchange 0.416 ms, embedding 1.574 ms
+  rank 1: 26 tables, 8192 samples, lookup 1.148 ms, exchange 0.441 ms, embedding 1.593 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 4 
+mgpu_table_nccl medium_fit_b16384 K=4: median 3.61 ms/batch (B=16384) -> 4538073 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.542 ms, exchange 1.370 ms, embedding 1.917 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.542 ms, exchange 0.238 ms, embedding 0.784 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.427 ms, exchange 0.577 ms, embedding 1.005 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.439 ms, exchange 1.605 ms, embedding 2.049 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r2.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=4: median 4.11 ms/batch (B=16384) -> 3983954 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.632 ms, exchange 1.570 ms, embedding 2.205 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.633 ms, exchange 0.515 ms, embedding 1.154 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.629 ms, exchange 0.507 ms, embedding 1.128 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.570 ms, exchange 1.706 ms, embedding 2.306 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv
+tables: 6.66 GB on GPU
+medium_fit_b16384: median 8.05 ms/batch (B=16384) -> 2034218 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 1 
+mgpu_table_nccl medium_fit_b16384 K=1: median 8.02 ms/batch (B=16384) -> 2041774 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.964 ms, exchange 0.378 ms, embedding 2.344 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=1: median 8.43 ms/batch (B=16384) -> 1944413 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.968 ms, exchange 0.157 ms, embedding 2.129 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 2 
+mgpu_table_nccl medium_fit_b16384 K=2: median 4.50 ms/batch (B=16384) -> 3641101 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 1.019 ms, exchange 0.424 ms, embedding 1.447 ms
+  rank 1: 13 tables, 8192 samples, lookup 1.017 ms, exchange 0.408 ms, embedding 1.429 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=2: median 4.73 ms/batch (B=16384) -> 3466769 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 1.154 ms, exchange 0.415 ms, embedding 1.574 ms
+  rank 1: 26 tables, 8192 samples, lookup 1.147 ms, exchange 0.465 ms, embedding 1.617 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 4 
+mgpu_table_nccl medium_fit_b16384 K=4: median 3.59 ms/batch (B=16384) -> 4566368 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.543 ms, exchange 1.277 ms, embedding 1.800 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.541 ms, exchange 0.228 ms, embedding 0.774 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.445 ms, exchange 0.519 ms, embedding 0.978 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.466 ms, exchange 1.560 ms, embedding 2.031 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_b16384.cfg /tmp/scaling_r3.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_b16384 K=4: median 4.08 ms/batch (B=16384) -> 4012368 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.631 ms, exchange 1.641 ms, embedding 2.266 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.630 ms, exchange 0.511 ms, embedding 1.148 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.567 ms, exchange 0.498 ms, embedding 1.095 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.628 ms, exchange 1.701 ms, embedding 2.334 ms
+[rc=0]
+$ python tools/gen_trace.py configs/medium_fit_a0.5_b16384.cfg
+wrote data/medium_fit_a0.5_b16384.trace (2283.3 MB)
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv
+tables: 6.66 GB on GPU
+medium_fit_a0: median 9.21 ms/batch (B=16384) -> 1778817 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv --gpus 1 
+mgpu_table_nccl medium_fit_a0 K=1: median 9.17 ms/batch (B=16384) -> 1787433 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 3.115 ms, exchange 0.377 ms, embedding 3.494 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_a0 K=1: median 8.94 ms/batch (B=16384) -> 1832137 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 3.113 ms, exchange 0.155 ms, embedding 3.270 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv --gpus 2 
+mgpu_table_nccl medium_fit_a0 K=2: median 5.00 ms/batch (B=16384) -> 3278753 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 1.573 ms, exchange 0.386 ms, embedding 1.960 ms
+  rank 1: 13 tables, 8192 samples, lookup 1.578 ms, exchange 0.402 ms, embedding 1.986 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_a0 K=2: median 5.25 ms/batch (B=16384) -> 3118495 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 1.712 ms, exchange 0.416 ms, embedding 2.135 ms
+  rank 1: 26 tables, 8192 samples, lookup 1.711 ms, exchange 0.416 ms, embedding 2.132 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv --gpus 4 
+mgpu_table_nccl medium_fit_a0 K=4: median 3.91 ms/batch (B=16384) -> 4189892 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.860 ms, exchange 1.321 ms, embedding 2.185 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.860 ms, exchange 0.236 ms, embedding 1.102 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.742 ms, exchange 0.598 ms, embedding 1.341 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.740 ms, exchange 1.596 ms, embedding 2.341 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r1.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_a0 K=4: median 4.37 ms/batch (B=16384) -> 3752510 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.923 ms, exchange 1.653 ms, embedding 2.579 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.925 ms, exchange 0.507 ms, embedding 1.438 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.919 ms, exchange 0.490 ms, embedding 1.419 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.924 ms, exchange 1.698 ms, embedding 2.622 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv
+tables: 6.66 GB on GPU
+medium_fit_a0: median 9.37 ms/batch (B=16384) -> 1748658 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv --gpus 1 
+mgpu_table_nccl medium_fit_a0 K=1: median 9.17 ms/batch (B=16384) -> 1786232 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 3.115 ms, exchange 0.377 ms, embedding 3.495 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_a0 K=1: median 8.95 ms/batch (B=16384) -> 1830315 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 3.113 ms, exchange 0.155 ms, embedding 3.272 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv --gpus 2 
+mgpu_table_nccl medium_fit_a0 K=2: median 5.04 ms/batch (B=16384) -> 3253237 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 1.582 ms, exchange 0.406 ms, embedding 1.994 ms
+  rank 1: 13 tables, 8192 samples, lookup 1.565 ms, exchange 0.376 ms, embedding 1.945 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_a0 K=2: median 6.09 ms/batch (B=16384) -> 2689824 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 1.685 ms, exchange 0.417 ms, embedding 2.118 ms
+  rank 1: 26 tables, 8192 samples, lookup 1.679 ms, exchange 1.291 ms, embedding 3.001 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv --gpus 4 
+mgpu_table_nccl medium_fit_a0 K=4: median 3.90 ms/batch (B=16384) -> 4202360 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.860 ms, exchange 1.337 ms, embedding 2.201 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.846 ms, exchange 0.205 ms, embedding 1.056 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.732 ms, exchange 0.569 ms, embedding 1.305 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.736 ms, exchange 1.576 ms, embedding 2.317 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r2.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_a0 K=4: median 4.36 ms/batch (B=16384) -> 3755337 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.904 ms, exchange 1.662 ms, embedding 2.570 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.917 ms, exchange 0.502 ms, embedding 1.421 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.927 ms, exchange 0.498 ms, embedding 1.430 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.900 ms, exchange 1.693 ms, embedding 2.602 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv
+tables: 6.66 GB on GPU
+medium_fit_a0: median 9.45 ms/batch (B=16384) -> 1733579 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv --gpus 1 
+mgpu_table_nccl medium_fit_a0 K=1: median 9.18 ms/batch (B=16384) -> 1784704 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 3.113 ms, exchange 0.377 ms, embedding 3.493 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_a0 K=1: median 8.98 ms/batch (B=16384) -> 1825046 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 3.117 ms, exchange 0.155 ms, embedding 3.276 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv --gpus 2 
+mgpu_table_nccl medium_fit_a0 K=2: median 5.02 ms/batch (B=16384) -> 3264071 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 1.562 ms, exchange 0.392 ms, embedding 1.958 ms
+  rank 1: 13 tables, 8192 samples, lookup 1.579 ms, exchange 0.403 ms, embedding 1.986 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_a0 K=2: median 5.13 ms/batch (B=16384) -> 3191387 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 1.678 ms, exchange 0.394 ms, embedding 2.075 ms
+  rank 1: 26 tables, 8192 samples, lookup 1.692 ms, exchange 0.400 ms, embedding 2.093 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv --gpus 4 
+mgpu_table_nccl medium_fit_a0 K=4: median 3.88 ms/batch (B=16384) -> 4220960 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.849 ms, exchange 1.324 ms, embedding 2.182 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.854 ms, exchange 0.227 ms, embedding 1.087 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.741 ms, exchange 0.569 ms, embedding 1.305 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.737 ms, exchange 1.611 ms, embedding 2.352 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a0.5_b16384.cfg /tmp/scaling_r3.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_a0 K=4: median 4.39 ms/batch (B=16384) -> 3732915 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.922 ms, exchange 1.667 ms, embedding 2.592 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.925 ms, exchange 0.512 ms, embedding 1.446 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.925 ms, exchange 0.496 ms, embedding 1.425 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.924 ms, exchange 1.724 ms, embedding 2.651 ms
+[rc=0]
+$ python tools/gen_trace.py configs/medium_fit_a1.2_b16384.cfg
+wrote data/medium_fit_a1.2_b16384.trace (2283.3 MB)
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv
+tables: 6.66 GB on GPU
+medium_fit_a1: median 7.42 ms/batch (B=16384) -> 2208879 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv --gpus 1 
+mgpu_table_nccl medium_fit_a1 K=1: median 7.39 ms/batch (B=16384) -> 2216997 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.328 ms, exchange 0.377 ms, embedding 1.708 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_a1 K=1: median 7.16 ms/batch (B=16384) -> 2286834 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.327 ms, exchange 0.155 ms, embedding 1.486 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv --gpus 2 
+mgpu_table_nccl medium_fit_a1 K=2: median 4.21 ms/batch (B=16384) -> 3891685 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 0.738 ms, exchange 0.413 ms, embedding 1.156 ms
+  rank 1: 13 tables, 8192 samples, lookup 0.736 ms, exchange 0.414 ms, embedding 1.152 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_a1 K=2: median 4.41 ms/batch (B=16384) -> 3711991 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 0.849 ms, exchange 0.413 ms, embedding 1.265 ms
+  rank 1: 26 tables, 8192 samples, lookup 0.743 ms, exchange 0.515 ms, embedding 1.299 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv --gpus 4 
+mgpu_table_nccl medium_fit_a1 K=4: median 3.44 ms/batch (B=16384) -> 4764108 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.392 ms, exchange 1.337 ms, embedding 1.735 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.391 ms, exchange 0.214 ms, embedding 0.612 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.341 ms, exchange 0.482 ms, embedding 0.829 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.303 ms, exchange 1.568 ms, embedding 1.878 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r1.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_a1 K=4: median 3.97 ms/batch (B=16384) -> 4125546 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.496 ms, exchange 1.623 ms, embedding 2.121 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.498 ms, exchange 0.514 ms, embedding 1.017 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.497 ms, exchange 0.507 ms, embedding 0.999 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.431 ms, exchange 1.783 ms, embedding 2.241 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv
+tables: 6.66 GB on GPU
+medium_fit_a1: median 7.69 ms/batch (B=16384) -> 2131149 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv --gpus 1 
+mgpu_table_nccl medium_fit_a1 K=1: median 7.40 ms/batch (B=16384) -> 2213096 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.331 ms, exchange 0.380 ms, embedding 1.712 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_a1 K=1: median 7.16 ms/batch (B=16384) -> 2287725 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.327 ms, exchange 0.155 ms, embedding 1.485 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv --gpus 2 
+mgpu_table_nccl medium_fit_a1 K=2: median 4.20 ms/batch (B=16384) -> 3900203 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 0.736 ms, exchange 0.407 ms, embedding 1.150 ms
+  rank 1: 13 tables, 8192 samples, lookup 0.733 ms, exchange 0.410 ms, embedding 1.144 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_a1 K=2: median 4.43 ms/batch (B=16384) -> 3697095 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 0.849 ms, exchange 0.412 ms, embedding 1.265 ms
+  rank 1: 26 tables, 8192 samples, lookup 0.715 ms, exchange 0.518 ms, embedding 1.346 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv --gpus 4 
+mgpu_table_nccl medium_fit_a1 K=4: median 3.43 ms/batch (B=16384) -> 4773310 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.393 ms, exchange 1.329 ms, embedding 1.725 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.391 ms, exchange 0.214 ms, embedding 0.612 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.341 ms, exchange 0.476 ms, embedding 0.822 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.323 ms, exchange 1.561 ms, embedding 1.891 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r2.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_a1 K=4: median 3.97 ms/batch (B=16384) -> 4126008 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.500 ms, exchange 1.629 ms, embedding 2.129 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.496 ms, exchange 0.508 ms, embedding 1.009 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.497 ms, exchange 0.495 ms, embedding 0.996 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.488 ms, exchange 1.772 ms, embedding 2.263 ms
+[rc=0]
+$ ./bin/gpu_e2e configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv
+tables: 6.66 GB on GPU
+medium_fit_a1: median 7.45 ms/batch (B=16384) -> 2200264 samples/s
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv --gpus 1 
+mgpu_table_nccl medium_fit_a1 K=1: median 7.89 ms/batch (B=16384) -> 2076821 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.522 ms, exchange 0.434 ms, embedding 1.962 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv --gpus 1 --rowwise
+mgpu_row_nccl medium_fit_a1 K=1: median 7.22 ms/batch (B=16384) -> 2269719 samples/s
+  exchange: 0.00 MB/batch across GPUs
+  rank 0: 26 tables, 16384 samples, lookup 1.348 ms, exchange 0.155 ms, embedding 1.506 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv --gpus 2 
+mgpu_table_nccl medium_fit_a1 K=2: median 4.24 ms/batch (B=16384) -> 3867835 samples/s
+  exchange: 54.53 MB/batch across GPUs
+  rank 0: 13 tables, 8192 samples, lookup 0.738 ms, exchange 0.423 ms, embedding 1.167 ms
+  rank 1: 13 tables, 8192 samples, lookup 0.738 ms, exchange 0.412 ms, embedding 1.155 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv --gpus 2 --rowwise
+mgpu_row_nccl medium_fit_a1 K=2: median 4.34 ms/batch (B=16384) -> 3778924 samples/s
+  exchange: 109.05 MB/batch across GPUs
+  rank 0: 26 tables, 8192 samples, lookup 0.729 ms, exchange 0.408 ms, embedding 1.136 ms
+  rank 1: 26 tables, 8192 samples, lookup 0.835 ms, exchange 0.433 ms, embedding 1.270 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv --gpus 4 
+mgpu_table_nccl medium_fit_a1 K=4: median 3.42 ms/batch (B=16384) -> 4786398 samples/s
+  exchange: 81.79 MB/batch across GPUs
+  rank 0: 7 tables, 4096 samples, lookup 0.390 ms, exchange 1.302 ms, embedding 1.689 ms
+  rank 1: 7 tables, 4096 samples, lookup 0.366 ms, exchange 0.215 ms, embedding 0.608 ms
+  rank 2: 6 tables, 4096 samples, lookup 0.342 ms, exchange 0.489 ms, embedding 0.828 ms
+  rank 3: 6 tables, 4096 samples, lookup 0.335 ms, exchange 1.532 ms, embedding 1.865 ms
+[rc=0]
+$ ./bin/mgpu_table_nccl configs/medium_fit_a1.2_b16384.cfg /tmp/scaling_r3.csv --gpus 4 --rowwise
+mgpu_row_nccl medium_fit_a1 K=4: median 3.97 ms/batch (B=16384) -> 4128452 samples/s
+  exchange: 327.16 MB/batch across GPUs
+  rank 0: 26 tables, 4096 samples, lookup 0.496 ms, exchange 1.674 ms, embedding 2.133 ms
+  rank 1: 26 tables, 4096 samples, lookup 0.499 ms, exchange 0.510 ms, embedding 1.015 ms
+  rank 2: 26 tables, 4096 samples, lookup 0.495 ms, exchange 0.503 ms, embedding 0.995 ms
+  rank 3: 26 tables, 4096 samples, lookup 0.485 ms, exchange 1.790 ms, embedding 2.266 ms
+[rc=0]

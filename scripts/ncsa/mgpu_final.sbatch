@@ -26,6 +26,7 @@
 #         must be copied into $WORK/traces, or they are skipped
 #   LS    pooling factors for part 2 (default "1 2 4 8 16 32 64")
 #   REPS  repeats (default 3)
+#   NOSERIAL=1 skips the --serial runs in part 3 (they are only an ablation; not needed for the Q3 runs)
 #   PARTS which parts to run (default "1 2 3"). All three need roughly 240 mgpu runs at REPS=3, so if one job does not
 #         fit the time limit, split it: PARTS="1 2" for correctness and the pooling sweep, PARTS=3 for scaling. To
 #         split part 3 further, use CFGS (large is added to it unless it is already listed; NOLARGE=1 leaves it out).
@@ -143,12 +144,15 @@ for CFG in $CFGS $LARGE; do
     cfgfile=configs/$CFG.cfg
     trace_ok "$cfgfile" || { echo "skip $CFG: no trace"; continue; }
     KS="1 2 4 8"
-    [ "$CFG" = large ] && KS="2 4 8"
+    case $CFG in large*) KS="2 4 8" ;; esac  # large and its alpha variants do not fit one GPU
     for rep in $(seq 1 "$REPS"); do
         csv=$OUT/scaling_r$rep.csv
-        [ "$CFG" != large ] && ./bin/gpu_e2e "$cfgfile" "$csv" >> "$OUT/run.log" 2>&1
+        case $CFG in large*) ;; *) ./bin/gpu_e2e "$cfgfile" "$csv" >> "$OUT/run.log" 2>&1 ;; esac
         for K in $KS; do
-            for flags in "" --serial --rowwise; do run "$cfgfile" "$csv" "$K" "$flags"; done
+            for flags in "" --serial --rowwise; do
+                [ "$flags" = --serial ] && [ "${NOSERIAL:-0}" = 1 ] && continue
+                run "$cfgfile" "$csv" "$K" "$flags"
+            done
         done
     done
 done

@@ -1,0 +1,2 @@
+NVIDIA A100-SXM4-40GB, 4, 16
+link gen seen during bench_pcie: 4 (x16); max supported: NVIDIA A100-SXM4-40GB, 4, 16
