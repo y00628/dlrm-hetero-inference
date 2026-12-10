@@ -56,7 +56,7 @@ have_trace() {
     tf=$(trace_of "$cfg")
     if ! trace_ok "$cfg"; then
         case $1 in
-            tiny|small|medium|medium_fit|large)
+            tiny|small|medium|medium_fit|large|medium_fit_*|large_*)  # synthetic configs, including the alpha and B=16384 variants
                 echo "  $1: trace missing or broken, regenerating"
                 rm -f "$tf"
                 "$PY" tools/gen_trace.py "$cfg" > "$OUT/gen_$1.log" 2>&1 || tail -3 "$OUT/gen_$1.log" | sed 's/^/      /'

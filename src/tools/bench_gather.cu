@@ -2,10 +2,12 @@
 // limits it? bench_pcie measures one number, a sequential stream; this measures row gathers, which is what the
 // zero-copy tier does with every cold lookup.
 //
-// Usage: ./bin/bench_gather [table_mb] [num_rows] [bag_size]
+// Usage: ./bin/bench_gather [table_mb] [num_rows] [bag_size] [only_D]
 //   table_mb   table size in MB (default 2048; must be far above the 4 MB L2 so reads miss the cache)
 //   num_rows   rows gathered per kernel launch (default 1048576)
 //   bag_size   rows per bag for the pooling kernel (default 32, the 'small' config)
+//   only_D     run just this row width (default 0 = all). A table larger than GPU memory (e.g. 49000 MB for `large`) skips the
+//              vram reference rows; use only_D 64 there, since every width allocates and fills the whole host table
 //
 // For each row width D (floats) and each index pattern (sequential, uniform random) it times:
 //   pool      launch_pool from embedding.cu: one warp per bag, one row at a time, scalar loads (the all-GPU kernel)
@@ -93,6 +95,7 @@ int main(int argc, char** argv) {
     N = N / L * L;  // whole bags
     int bags = N / L;
     const int iters = 10;
+    int only_D = argc > 4 ? atoi(argv[4]) : 0;
 
     CUDA_CHECK(cudaSetDeviceFlags(cudaDeviceMapHost));  // before anything creates the context
     cudaDeviceProp prop;
@@ -106,6 +109,7 @@ int main(int argc, char** argv) {
     Timer tm;
     const int widths[] = {16, 32, 64, 128, 256};
     for (int D : widths) {
+        if (only_D && D != only_D) continue;
         long long bytes = table_mb * 1024 * 1024;
         long long trows = bytes / ((long long)D * 4);
         if (trows > 2000000000LL || trows < N) { printf("| %3d | skipped: table has %lld rows, need at least %d\n", D, trows, N); continue; }
@@ -116,8 +120,14 @@ int main(int argc, char** argv) {
         float* h_dev = nullptr;
         CUDA_CHECK(cudaHostGetDevicePointer((void**)&h_dev, h_table, 0));
         float* d_table = nullptr;
-        CUDA_CHECK(cudaMalloc((void**)&d_table, trows * D * sizeof(float)));
-        CUDA_CHECK(cudaMemcpy(d_table, h_table, trows * D * sizeof(float), cudaMemcpyHostToDevice));
+        bool have_vram = cudaMalloc((void**)&d_table, trows * D * sizeof(float)) == cudaSuccess;
+        if (have_vram) {
+            CUDA_CHECK(cudaMemcpy(d_table, h_table, trows * D * sizeof(float), cudaMemcpyHostToDevice));
+        } else {
+            cudaGetLastError();  // clear the out-of-memory error
+            printf("| %3d | table (%lld MB) does not fit in GPU memory: vram reference rows skipped\n", D, table_mb);
+            CUDA_CHECK(cudaMalloc((void**)&d_table, 4096));  // the zc kernels take it as the cache table, but every row is cold
+        }
 
         std::vector<int> offsets(bags + 1);
         for (int b = 0; b <= bags; b++) offsets[b] = b * L;
@@ -139,6 +149,7 @@ int main(int argc, char** argv) {
             CUDA_CHECK(cudaMemcpy(d_rows, idx.data(), (size_t)N * sizeof(int), cudaMemcpyHostToDevice));
 
             for (int mem = 0; mem < 2; mem++) {
+                if (mem == 1 && !have_vram) continue;
                 const float* tab = mem == 0 ? h_dev : d_table;
                 const char* mname = mem == 0 ? "zero-copy" : "vram";
                 // kernels: 0 pool, 1 wide, 2 zc, 3 zcw4, 4 zcw8, 5 zcw16 (2..5 on the host table only, and zcw needs a D it fits)

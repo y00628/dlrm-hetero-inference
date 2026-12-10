@@ -1,0 +1,23 @@
+bench_gather on NVIDIA A100 80GB PCIe: table 49000 MB, 1048576 rows per launch (32768 bags of 32), 10 timed launches per cell
+zero-copy = table in mapped host memory; vram = table in GPU memory (reference)
+
+|   D | row B | pattern    | kernel | memory    | payload GB/s | Mrows/s | check |
+|----:|------:|:-----------|:-------|:----------|-------------:|--------:|:------|
+|  64 |   256 | sequential | pool   | zero-copy |        24.47 |    95.6 | ok    |
+|  64 |   256 | sequential | wide   | zero-copy |        24.47 |    95.6 | ok    |
+|  64 |   256 | sequential | zc     | zero-copy |        24.47 |    95.6 | ok    |
+|  64 |   256 | sequential | zcw4   | zero-copy |        24.47 |    95.6 | ok    |
+|  64 |   256 | sequential | zcw8   | zero-copy |        24.46 |    95.6 | ok    |
+|  64 |   256 | sequential | zcw16  | zero-copy |        24.46 |    95.6 | ok    |
+|  64 |   256 | sequential | pool   | vram      |      1313.18 |  5129.6 | ok    |
+|  64 |   256 | sequential | wide   | vram      |       802.60 |  3135.2 | ok    |
+|  64 |   256 | random     | pool   | zero-copy |         3.51 |    13.7 | ok    |
+|  64 |   256 | random     | wide   | zero-copy |         5.77 |    22.5 | ok    |
+|  64 |   256 | random     | zc     | zero-copy |         2.98 |    11.6 | ok    |
+|  64 |   256 | random     | zcw4   | zero-copy |         5.88 |    23.0 | ok    |
+|  64 |   256 | random     | zcw8   | zero-copy |         5.88 |    23.0 | ok    |
+|  64 |   256 | random     | zcw16  | zero-copy |         5.88 |    23.0 | ok    |
+|  64 |   256 | random     | pool   | vram      |      1228.87 |  4800.3 | ok    |
+|  64 |   256 | random     | wide   | vram      |       796.84 |  3112.6 | ok    |
+
+Reference: bench_pcie streams about 12.8 GB/s over PCIe (zero-copy) and 394 GB/s from GPU memory.

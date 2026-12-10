@@ -1,0 +1,1 @@
+wrong GPU: wanted 40 GB, got memory.total MiB = [81920]. Nothing was run; relaunch.

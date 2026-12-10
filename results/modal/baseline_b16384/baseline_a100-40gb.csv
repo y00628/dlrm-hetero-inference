@@ -1,0 +1,8 @@
+impl,variant,config,gpus,B,alpha,L,D,mlp_top,stage,median_ms,p10_ms,p90_ms,mean_ms
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,cpu_gather,110.7688,104.3094,116.7302,109.8024
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,dense_bot,0.6354,0.6163,0.6861,0.6663
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,h2d,9.4420,8.9005,10.9781,9.8564
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,interact_top,3.1838,3.1586,3.2236,3.1991
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,total,97.6667,84.9251,142.5251,112.1573
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,total,90.7777,87.0992,132.0435,100.9541
+pytorch_dlrm,tables=cpu,large_b16384,1,16384,1,32,64,415-512-256-1,total,128.8831,91.9014,139.0685,115.7943
