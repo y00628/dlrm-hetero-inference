@@ -13,6 +13,7 @@ Reads (written by scripts/modal/large.py and scripts/modal/mgpu.py):
 Writes to --out:
     q3_summary.csv       every plotted number (median, min, max over the repeats, samples/s)
     q3_headline.png      best K=1 tiered vs K=2 and K=4 sharded (40GB only), per alpha, log y
+    q3_per_gpu.png       the same three series as samples/s per GPU (system throughput / K), linear y
     q3_tiered.png        the four K=1 tiered paths at a 35% cache vs alpha, with the hold-out hit rate
     q2_scaling.png, q2_summary.csv   medium_fit B=16384 table/row-wise vs K
     q3_scaling.png       table-wise and row-wise vs GPUs; 40GB (solid) and 80GB (dashed, includes K=8)
@@ -174,9 +175,45 @@ def main():
     ax.set_title(f"large (49.9 GB), B={B}, A100-40GB on Modal", fontsize=10)
     ax.legend()
     ax.grid(alpha=0.3, which="both")
-    fig.text(0.01, 0.01, "Each point is the median of 3 repeats. K=1 tiered (best) is the fastest CPU-GPU tiering path (pool, pool + overlap or zero-copy) at a 10% or 35% GPU cache.", fontsize=7)
+    fig.text(0.01, 0.01, "Log scale; median of 3 repeats. K=1 tiered (best): fastest CPU-GPU tiering path (pool, pool + overlap or zero-copy) at 10% or 35% GPU cache.", fontsize=7)
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     fig.savefig(f"{out}/q3_headline.png", dpi=150)
+    plt.close(fig)
+
+    # ---- per-GPU throughput: samples/s of the whole system divided by the number of GPUs
+    fig, ax = plt.subplots(figsize=(8, 4.8))
+    offs = {"K=1 tiered (best)": (1.0, 0.06, "bottom"), "K=2": (1.0, 0.06, "bottom"), "K=4": (1.0, -0.06, "top")}
+    top = 0.0
+    for s_ in series:
+        xs, ys = [], []
+        for a in alphas:
+            if s_ == "K=1 tiered (best)":
+                key = best_tiered(tier, a)
+                v = tier.get(key) if key else None
+                k = 1
+            else:
+                k = int(s_[2])
+                v = multi["A100-40GB"].get((a, "table", k))
+            if not v:
+                continue
+            xs.append(float(a))
+            ys.append(B / st.median(v) * 1000 / k / 1e6)
+        ax.plot(xs, ys, marker="o", color=COLORS[s_], label=s_ + (" (table-wise)" if s_ != "K=1 tiered (best)" else ""))
+        top = max([top] + ys)
+        _, _, va = offs[s_]
+        for x, y in zip(xs, ys):
+            ax.text(x, y + (0.06 if va == "bottom" else -0.06), f"{y:.2f}", ha="center", va=va, fontsize=8, color=COLORS[s_])
+    ax.set_ylim(0, top * 1.15)
+    ax.set_xticks([float(a) for a in alphas])
+    ax.set_xticklabels(alphas)
+    ax.set_xlabel("alpha")
+    ax.set_ylabel("throughput per GPU (M samples/s per GPU)")
+    ax.set_title(f"large (49.9 GB), B={B}, A100-40GB on Modal: throughput per GPU", fontsize=10)
+    ax.legend()
+    ax.grid(alpha=0.3)
+    fig.text(0.01, 0.01, "System throughput divided by the number of GPUs; median of 3 repeats. K=1 tiered (best): fastest CPU-GPU tiering path at 10% or 35% GPU cache.", fontsize=7)
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.savefig(f"{out}/q3_per_gpu.png", dpi=150)
     plt.close(fig)
 
     # ---- K=1 tiered paths at a 35% cache vs alpha
