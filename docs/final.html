@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scalable DLRM Inference across GPUs and CPU Memory – Final Report</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Scalable DLRM Inference across GPUs and CPU Memory</h1>
+  <p>Yosen Lin (yosenl) &amp; Louis Liu (kuanyenl)</p>
+  <p>15-618 Final Report · December 10, 2026</p>
+</header>
+
+<div class="layout">
+<aside>
+  <nav>
+    <a href="#pdf">Full Report (PDF)</a>
+    <a href="#summary">Summary</a>
+    <a href="#approach">Approach</a>
+    <a href="#setup">Experimental Setup</a>
+    <a href="#q1">Q1: CPU–GPU Tiering</a>
+    <a href="#q2">Q2: Multi-GPU Scaling</a>
+    <a href="#q3">Q3: CPU Spill vs. More GPUs</a>
+    <a href="#limits">What Limited Speedup</a>
+    <a href="#goals">Proposal Goals Scorecard</a>
+    <a href="#credit">Work &amp; Credit</a>
+    <a href="#references">References</a>
+  </nav>
+</aside>
+
+<main>
+
+<section id="pdf">
+  <h2>Full Report (PDF)</h2>
+  <p><a href="./DLRM_final_report.pdf">DLRM_final_report.pdf</a> (11 pages)</p>
+  <p><a href="./index.html">Project home</a> | <a href="https://github.com/y00628/dlrm-hetero-inference">Code repository</a></p>
+</section>
+
+<section id="summary">
+  <h2>Summary</h2>
+  <p>We built and evaluated an end-to-end, multi-GPU inference engine for Deep Learning Recommendation Models (DLRMs) from scratch, in C++17 and CUDA. It handles embedding tables larger than GPU memory through two mechanisms: vertical CPU–GPU tiering (AVX2 CPU partial pooling versus wide zero-copy PCIe reads) and horizontal multi-GPU hybrid parallelism (table-wise all-to-all and row-wise reduce-scatter sharding). We evaluated on CMU GHC (RTX 2080, PCIe 3.0), NCSA Delta (up to 8× A100-SXM4-40GB, NVLink) and Modal (up to 4× A100-40GB) across three questions: (Q1) tiering cost, (Q2) sharding scalability, (Q3) CPU spill versus multi-GPU scale-out.</p>
+  <ul>
+    <li><b>Q1:</b> On a 49.9 GB table on A100-40GB, overlapped CPU pooling beats wide zero-copy by 1.7–4.7× at 0–35% cache. On GHC's synthetic tables zero-copy wins once the hit rate is high, but pooling still leads on the real Meta trace.</li>
+    <li><b>Q2:</b> Table-wise sharding gives 1.2–1.7× end-to-end speedup at 8 GPUs and at most 1.5× on the embedding stage, because all-to-all latency dominates at our message sizes. Row-wise sharding moves K× more data and mainly helps the imbalanced Meta trace at K ≤ 4.</li>
+    <li><b>Q3:</b> A second GPU cuts latency 1.7–28× at every skew. For throughput per GPU, tiering catches up as skew rises and wins at α = 2.0 (2.31 vs. 1.97 M samples/s per GPU for K = 2).</li>
+  </ul>
+</section>
+
+<section id="approach">
+  <h2>Approach</h2>
+  <p>We use cuBLAS for the MLPs, NCCL (send/recv groups and reduce-scatter) between GPUs, and OpenMP with AVX2/FMA on the CPU. Embedding tables and MLP weights are generated from a hash of (seed, table, row, column), so every implementation, and every GPU holding only its own shard, produces the same values as the CPU reference.</p>
+  <figure>
+    <img src="parallelism-diagram.png" alt="Hybrid parallelism and heterogeneous CPU–GPU memory tiering architecture.">
+    <figcaption>Figure 1: Hybrid parallelism and heterogeneous CPU–GPU memory tiering architecture</figcaption>
+  </figure>
+  <ul>
+    <li><b>Baselines:</b> an 8-thread OpenMP + AVX2 end-to-end CPU reference and an all-resident single-GPU CUDA + cuBLAS engine.</li>
+    <li><b>CPU–GPU tiering:</b> the table lives in host memory and an offline profiler caches the hottest rows in GPU memory.
+      <ul>
+        <li><b>CPU partial pooling:</b> OpenMP threads sum cold rows with AVX2 into a pinned buffer and copy one partial sum per bag to the GPU, which adds the hot rows. The bottom MLP is launched before the CPU gather so they overlap.</li>
+        <li><b>Zero-copy:</b> the full table sits in mapped host memory and one GPU kernel pools every bag, reading cold rows across PCIe. A wide kernel uses float4 loads with 8 rows in flight.</li>
+      </ul>
+    </li>
+    <li><b>Multi-GPU:</b> one thread and NCCL rank per GPU. <b>Table-wise</b> sharding splits tables and exchanges pooled chunks with all-to-all; <b>row-wise</b> sharding gives each rank a row range of every table and reduce-scatters partial sums (K× more data, balanced lookups). Two streams per GPU overlap the bottom MLP with lookup and exchange.</li>
+  </ul>
+  <p>Optimizations along the way: wide vectorized zero-copy (about 2× the random-read bandwidth of the scalar kernel on GHC), chunked cache upload, pinned host staging for multi-GPU (median H2D 0.64 → 0.18 ms), an overlapped CPU-gather pipeline (up to 1.22×), and cuBLAS dense layers (about 34× faster than the CPU dense stages).</p>
+</section>
+
+<section id="setup">
+  <h2>Experimental Setup</h2>
+  <p>We report median latency per batch of B = 2048 samples, throughput, strong-scaling speedup and per-GPU efficiency. Tiered runs profile hot rows on the first half of the trace and time the unseen second half. Every implementation passes verification against the CPU reference within 1e-4 relative error.</p>
+  <table>
+    <tr><th>Workload</th><th>Tables / rows</th><th>L</th><th>Footprint</th></tr>
+    <tr><td>tiny / small</td><td>4×10K / 8×1M</td><td>8 / 32</td><td>5 MB / 2.05 GB</td></tr>
+    <tr><td>medium_fit / medium</td><td>26×1M / 26×1.5M</td><td>32</td><td>6.66 GB / 9.98 GB</td></tr>
+    <tr><td>large</td><td>26×7.5M</td><td>32</td><td>49.92 GB</td></tr>
+    <tr><td>meta</td><td>8 (152–825K)</td><td>2–104</td><td>0.43 GB</td></tr>
+    <tr><td>criteo</td><td>26 (3–34.7K)</td><td>1</td><td>48 MB</td></tr>
+  </table>
+  <table>
+    <tr><th>Platform</th><th>VRAM BW</th><th>PCIe zero-copy read</th><th>VRAM / PCIe</th></tr>
+    <tr><td>GHC RTX 2080 (PCIe 3.0)</td><td>394 GB/s</td><td>12.9 GB/s</td><td>30.5×</td></tr>
+    <tr><td>Delta A100 (PCIe 4.0)</td><td>≈1.38 TB/s</td><td>24.6 GB/s</td><td>56.1×</td></tr>
+    <tr><td>Modal A100-40GB (PCIe 4.0)</td><td>≈1.38 TB/s</td><td>26.2 GB/s</td><td>52.9×</td></tr>
+  </table>
+  <p>CPU thread scaling at B = 2048 reaches 5.80× on small (19,855 → 115,127 samples/s), 5.66× on meta and 5.83× on criteo. With the whole table on the GPU the full model takes 0.97 ms on GHC, about 18× faster than 8 CPU threads (17.8 ms).</p>
+</section>
+
+<section id="q1">
+  <h2>Q1: Cost of CPU–GPU Memory Tiering</h2>
+  <figure>
+    <img src="final/fig2-tiering-latency.png" alt="End-to-end batch latency versus GPU cache fraction on GHC medium_fit, GHC meta and Delta large." style="max-width:100%">
+    <figcaption>Figure 2: End-to-end batch latency versus GPU cache fraction across GHC and Delta</figcaption>
+  </figure>
+  <p>A small GPU cache removes many cold lookups (hold-out hit rates of 67.7–89.4% on medium_fit, 75.8–84.7% on large, 40.3–73.2% on meta), but which tiering path wins depends on the workload and platform.</p>
+  <figure>
+    <img src="final/fig3-stage-breakdown.png" alt="Per-stage time on Delta large for CPU pooling and wide zero-copy." style="max-width:100%">
+    <figcaption>Figure 3: Per-stage breakdown, CPU pooling vs. wide zero-copy PCIe lookup</figcaption>
+  </figure>
+  <p>Pooling spends 84–94% of its time in the CPU gather, and zero-copy 92–93% in the PCIe lookup.</p>
+  <figure>
+    <img src="final/fig4-skew-miss-path.png" alt="Latency versus Zipf skew for each cold-row path at 35% cache.">
+    <figcaption>Figure 4: Miss-path latency vs. skew; CPU pooling wins until α = 1.2, zero-copy from α = 1.5</figcaption>
+  </figure>
+  <p>On Modal large at 35% cache, CPU pooling is fastest up to α = 1.2 (2.3× over zero-copy at α = 0.5), and wide zero-copy wins only once the hit rate reaches 0.99 (α ≥ 1.5; 2.2× at α = 2.0). On GHC, zero-copy already wins at 1% cache, so the crossover is not a fixed hit rate. It moves with the platform, and we recommend measuring both on the target machine.</p>
+</section>
+
+<section id="q2">
+  <h2>Q2: Multi-GPU Scaling, Sharding, and Stream Overlap</h2>
+  <figure>
+    <img src="final/fig5-scaling.png" alt="Multi-GPU strong scaling of embedding stage and total batch, and pooling-factor sweep versus model." style="max-width:100%">
+    <figcaption>Figure 5: Strong scaling (1–8 A100 GPUs, B = 2048) and pooling-factor sweep against the peak-bandwidth model</figcaption>
+  </figure>
+  <p>Going from 1 to 8 GPUs speeds up total batch time by only 1.2–1.7× and the embedding stage by at most 1.5×: small all-to-all messages are latency-bound, the dense stage shrinks only 1.9×, and every rank waits for the slowest one. The pooling-factor sweep stays far below the peak-bandwidth model (up to 3.7× at K = 4 and 7.3× at K = 8 for L = 64); only L = 64 at K = 8 beats one GPU (1.41×).</p>
+  <figure>
+    <img src="final/fig6-sharding.png" alt="Table-wise versus row-wise sharding on meta and large: latency, imbalance and exchange volume." style="max-width:70%">
+    <figcaption>Figure 6: Table-wise vs. row-wise sharding on Meta and large: total latency, max/mean lookup imbalance, exchange volume per batch</figcaption>
+  </figure>
+  <p>On skewed Meta, row-wise is 1.19× and 1.34× faster at K = 2 and 4, because balance outweighs the extra traffic; table-wise wins at K = 8. Imbalance is 1.5–2.3× under table-wise and 1.1–1.5× under row-wise. On large (identical tables) the two are within noise at K = 2 and table-wise wins at K = 4 and 8 (1.89× at K = 8), since row-wise sends about 95 MB vs. 10 MB per batch at K = 8.</p>
+</section>
+
+<section id="q3">
+  <h2>Q3: Spilling to CPU Memory vs. Scaling to More GPUs</h2>
+  <figure>
+    <img src="final/fig7-q3-latency.png" alt="Latency per batch on large across skew for K=1 tiered, K=2 and K=4 table-wise.">
+    <figcaption>Figure 7: Latency per batch (log scale), best single-GPU tiering vs. table-wise sharding (Modal A100-40GB, B = 2048)</figcaption>
+  </figure>
+  <p>Latency favors the extra GPU at every skew: splitting across two GPUs cuts latency 28× at α = 0.5 (19.6 → 0.70 ms), 25× at α = 0.8 and 13× at α = 1.0. The gap shrinks with skew, but at α = 2.0 the tiered path (0.89 ms) is still 1.7× slower than K = 2 (0.52 ms). Going from 2 to 4 GPUs gains only 1.1–1.3×, because the exchange/lookup ratio rises with K.</p>
+  <figure>
+    <img src="final/fig8-comm-comp.png" alt="Per-GPU exchange to lookup ratio for K=2 and K=4 across skew.">
+    <figcaption>Figure 8: Per-GPU exchange/lookup ratio for table-wise sharding on large</figcaption>
+  </figure>
+  <figure>
+    <img src="final/fig9-throughput-per-gpu.png" alt="Per-GPU throughput on large across skew for K=1 tiered, K=2 and K=4.">
+    <figcaption>Figure 9: Per-GPU throughput, best single-GPU tiering vs. table-wise sharding</figcaption>
+  </figure>
+  <p>Per GPU, the picture changes. The tiered GPU delivers 0.10–0.23 M samples/s at α ≤ 1.0 against 1.43–1.53 M (K = 2) and 0.91–0.95 M (K = 4). As the hit rate rises from 0.45 to 0.99, tiered throughput grows about 17×, passes K = 4 at α = 1.2 and passes K = 2 at α = 2.0 (2.31 M vs. 1.97 M, and 1.16 M for K = 4). <b>If latency matters or skew is low to moderate, add a GPU and shard table-wise. Tiering to CPU memory pays off per GPU only when the cache absorbs about 99% of lookups.</b></p>
+</section>
+
+<section id="limits">
+  <h2>What Limited Speedup</h2>
+  <ul>
+    <li><b>Q1:</b> pooling is bound by CPU gather bandwidth and zero-copy by random PCIe reads (only 42–44% of sequential bandwidth on Delta), so the winner depends on the machine.</li>
+    <li><b>Q2:</b> speedup is limited by communication latency, not bandwidth. Per-peer all-to-all messages are only 65–262 KB, which sit on a ~50 µs latency floor, so a peak-bandwidth model overestimates embedding speedup by 6.6–7.7× at K = 4 and about 5× at K = 8.</li>
+    <li><b>Q3:</b> the tiered path is bound by PCIe (about 24 GB/s vs. about 1.4 TB/s from VRAM). Sharding is bound by its communication-to-computation ratio, which rises with K.</li>
+  </ul>
+  <p><b>Machine soundness:</b> GHC suits single-GPU mechanism comparisons and correctness; Delta suits the large model and 1–8 GPU sharding. Skew sweeps ran on Modal, with launch scripts that reject any container that is not an A100-40GB or whose pinned H2D is below 22 GB/s. Every plotted run measured 24–27 GB/s. The CPU model and host memory stay hidden on Modal, and it has no K = 8 data.</p>
+</section>
+
+<section id="goals">
+  <h2>Proposal Goals Scorecard</h2>
+  <table style="max-width:none">
+    <tr><th>Deliverable from proposal</th><th>Status</th><th>Evidence</th></tr>
+    <tr><td>All GPU, tiered and multi-GPU outputs match CPU reference within 0.01%</td><td>Met</td><td>All 64 checks pass across 2, 4 and 8 GPUs, table-wise and row-wise, plus serial.</td></tr>
+    <tr><td>CPU pooling ≥ 1.5× faster than zero-copy with ≥ 4 cold IDs/bag</td><td>Partially</td><td>On Delta large, pooling beats wide zero-copy by 4.4× at 0% cache down to 1.7× at 35% (with overlap, 4.7× to 1.7×). On GHC medium_fit, wide zero-copy ties or wins; pooling was 1.4–2.0× faster only against the scalar kernel.</td></tr>
+    <tr><td>≥ 3× embedding speedup from 1 to 4 GPUs (table-wise)</td><td>Missed</td><td>Best was 1.51× (medium). The peak-bandwidth model overestimates by 6–8× because per-peer messages (65–262 KB) sit on a latency floor.</td></tr>
+    <tr><td>Two-stream overlap hides ≥ 50% of the shorter path</td><td>Partially</td><td>On 1 GPU, overlap hides 56–87%. For K ≥ 2, run-to-run noise exceeds the 0.07–0.12 ms overlap can hide, so we report no fraction.</td></tr>
+    <tr><td>Per-stage breakdowns, table-wise vs. row-wise, MLP-width crossover</td><td>Met</td><td>Breakdowns for tiering and multi-GPU. Row-wise wins on Meta at K = 2, 4 and table-wise on large at K = 4, 8. On GHC medium_fit at 25% cache, wide zero-copy beats pooling by 1.50× at MLP width 128 and ties at width 1024.</td></tr>
+  </table>
+</section>
+
+<section id="credit">
+  <h2>Work by Each Student and Distribution of Credit</h2>
+  <p><b>Yosen Lin:</b> CPU reference and baseline, Meta and Criteo converters; single-GPU engine (cuBLAS dense stage, hot-row profiler, zero-copy tiering with the wide kernel, overlapped CPU pooling); single-GPU evaluation sweeps; cluster scripts for PSC, Delta and Modal; PyTorch DLRM baseline.</p>
+  <p><b>Louis Liu:</b> common infrastructure (config, traces, hash-based initialization, timer, checker, Zipf generator, Makefile); GPU embedding kernel, CPU partial-pooling tier and PCIe microbenchmark; multi-GPU engine (table-wise, row-wise, two streams, pinned staging); multi-GPU evaluation on Delta.</p>
+  <p><b>Both:</b> reruns of key benchmarks, plots, the final report and the poster.</p>
+  <p><b>Distribution of total credit:</b> 50% Yosen, 50% Louis.</p>
+</section>
+
+<section id="references">
+  <h2>References</h2>
+  <ol>
+    <li>M. Naumov et al., "Deep Learning Recommendation Model for Personalization and Recommendation Systems," arXiv:1906.00091, 2019.</li>
+    <li>U. Gupta et al., "The Architectural Implications of Facebook's DNN-based Personalized Recommendation," HPCA 2020.</li>
+    <li>L. Ke et al., "RecNMP: Accelerating Personalized Recommendation with Near-Memory Processing," ISCA 2020.</li>
+    <li>NVIDIA DeepLearningExamples PyTorch DLRM: <a href="https://github.com/NVIDIA/DeepLearningExamples/tree/master/PyTorch/Recommendation/DLRM">github.com/NVIDIA/DeepLearningExamples</a></li>
+    <li>Meta Synthetic DLRM Datasets: <a href="https://github.com/facebookresearch/dlrm_datasets">github.com/facebookresearch/dlrm_datasets</a></li>
+    <li>MLPerf DLRM v2 Multi-Hot Criteo: <a href="https://inference.mlcommons-storage.org/index.html">inference.mlcommons-storage.org</a></li>
+    <li>Criteo Display Advertising Challenge: <a href="https://www.kaggle.com/competitions/criteo-display-ad-challenge/overview">kaggle.com</a></li>
+    <li>Meta PyTorch / TorchRec and NVIDIA Merlin HugeCTR Documentation.</li>
+    <li>NVIDIA cuBLAS and NCCL Documentation; NCSA Delta User Documentation.</li>
+  </ol>
+</section>
+
+</main>
+</div>
+
+<footer>15-418/618 · Fall 2026</footer>
+</body>
+</html>
