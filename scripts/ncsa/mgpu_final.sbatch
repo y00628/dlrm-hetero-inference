@@ -15,6 +15,8 @@
 #   2. pooling sweep: small with L = 1..64, table-wise at K = 1 4 8              -> lsweep_r<n>.csv
 #   3. table-wise (overlap), table-wise --serial and row-wise at K = 1 2 4 8;
 #      large (49.9 GB, does not fit one GPU) at K = 2 4 8                        -> scaling_r<n>.csv
+#   4. (only if asked, PARTS=4) waiting vs transfer: small at L = 32 64, K = 4 8,
+#      without and with --split-exchange                                        -> split_r<n>.csv
 #
 # The job does not build (other jobs may be using bin/). On a login node, first:
 #   make ARCH=sm_80 && make ARCH=sm_80 bin/mgpu_table_nccl
@@ -153,6 +155,21 @@ for CFG in $CFGS $LARGE; do
                 [ "$flags" = --serial ] && [ "${NOSERIAL:-0}" = 1 ] && continue
                 run "$cfgfile" "$csv" "$K" "$flags"
             done
+        done
+    done
+done
+fi
+if want 4; then
+echo "== 4. exchange split: peer wait vs transfer"
+for rep in $(seq 1 "$REPS"); do
+    for L in 32 64; do
+        cfgfile=$CFGDIR/small_L$L.cfg
+        # LS may not include these, so write the config here as well
+        sed -e "s|^pooling[[:space:]]*=.*|pooling     = $L|" -e "s|^trace_file[[:space:]]*=.*|trace_file  = data/small_L$L.trace|" \
+            configs/small.cfg > "$cfgfile"
+        trace_ok "$cfgfile" || { echo "skip small_L$L: no trace"; continue; }
+        for K in 4 8; do
+            for flags in "" --split-exchange; do run "$cfgfile" "$OUT/split_r$rep.csv" "$K" "$flags"; done
         done
     done
 done

@@ -10,10 +10,12 @@ scaling   <dir> is a scripts/ncsa/mgpu_final.sbatch output directory (scaling_r*
             q2_sharding.png     table-wise vs row-wise: total and embedding-stage time per config and K
             q2_balance.png      table-wise vs row-wise: max/mean per-rank lookup time and exchange MB per batch (from run.log)
             q2_overlap.png      --serial time / overlapped time vs GPUs (how much the two-stream overlap hides)
-            q2_lsweep.png       speedup vs pooling factor L at K = 4, 8 with the model K / (1 + (K-1)/K * r/L)
+            q2_lsweep.png       speedup vs pooling factor L at K = 4, 8 with two models: the latency model
+                                (alpha + S/beta all-to-all, see latency_model) and the peak-bandwidth K / (1 + (K-1)/K * r/L)
             q2_summary.txt      the numbers behind the figures
           The embedding stage needs the "embedding" rows that mgpu_table_nccl writes since commit 14afed1; older CSVs
-          do not have them and those panels are skipped. The model needs r = gather GB/s / all-to-all busbw GB/s per K;
+          do not have them and those panels are skipped. Both models read bench_alltoall.txt (or --a2a); the
+          peak-bandwidth one needs r = gather GB/s / all-to-all busbw GB/s per K;
           it is read from bench_alltoall.txt (scripts/ncsa/bench_alltoall.sbatch) or given with --r.
 q3        One large dataset, x = number of GPUs. K=1: the tiered paths from scripts/ncsa/large_tier.sbatch at one cache
           fraction, plus the PyTorch baseline with its tables in host memory; K>=2: all-resident sharding (table-wise
@@ -103,7 +105,62 @@ def parse_r(a2a_path, override):
     return r
 
 
-HEAD = re.compile(r"^(mgpu_(?:table|row)_nccl) (\S+) K=(\d+)( serial)?: median")
+def fit_alltoall(a2a_path, max_bytes=16 << 20):
+    """{K: (alpha_ms, beta_bytes_per_ms)} from t(S) = alpha + S / beta, S = bytes per peer, fit to bench_alltoall.txt.
+    Least squares on relative error; sizes above max_bytes are left out (the engine never sends them)."""
+    fits = {}
+    if not (a2a_path and os.path.exists(a2a_path)):
+        return fits
+    for block in re.split(r"(?=bench_alltoall: K=)", open(a2a_path).read()):
+        m = re.match(r"bench_alltoall: K=(\d+)", block)
+        rows = [(int(b), float(t)) for b, t in re.findall(r"^\s+(\d+)\s+([\d.]+)\s+[\d.]+\s+[\d.]+$", block, re.M)]
+        rows = [(b, t) for b, t in rows if b <= max_bytes]
+        if not m or len(rows) < 2:
+            continue
+        # solve alpha * (1/t) + (1/beta) * (S/t) = 1
+        x, y = [1 / t for _, t in rows], [b / t for b, t in rows]
+        xx, xy, yy = sum(v * v for v in x), sum(u * v for u, v in zip(x, y)), sum(v * v for v in y)
+        det = xx * yy - xy * xy
+        alpha = (sum(x) * yy - sum(y) * xy) / det
+        inv_beta = (sum(y) * xx - sum(x) * xy) / det
+        fits[int(m.group(1))] = (alpha, 1 / inv_beta)
+    return fits
+
+
+def linear_fit(xs, ys):
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+    return my - slope * mx, slope
+
+
+def latency_model(ldata, ls, fits, num_tables):
+    """predicted embedding-stage speedup(K, L) for the pooling-factor sweep. Calibrated only on the 1-GPU rows of the
+    sweep and on bench_alltoall, never on the multi-GPU runs it predicts:
+        T1(L) = lookup(L)   + unpack
+        TK(L) = lookup(L/K) + alpha_K + S / beta_K + unpack
+    lookup(L) is a line through the 1-GPU lookup times, unpack the 1-GPU "exchange" stage (self copy + unpack),
+    S = (B/K) * (M/K) * D * 4 bytes per peer."""
+    pts, unpack, shape = [], [], None
+    for L in ls:
+        c = f"small_L{L}"
+        lk, ex = ldata.get((TABLE, "", c, 1, "lookup")), ldata.get((TABLE, "", c, 1, "exchange"))
+        if lk and ex:
+            pts.append((L, med(lk)))
+            unpack.append(med(ex))
+    if len(pts) < 2 or not fits:
+        return None, None
+    c0, c1 = linear_fit([p[0] for p in pts], [p[1] for p in pts])
+    u = med(unpack)
+
+    def speedup(K, L, B=2048, D=64):
+        alpha, beta = fits[K]
+        S = (B / K) * (num_tables / K) * D * 4
+        return (c0 + c1 * L + u) / (c0 + c1 * L / K + alpha + S / beta + u)
+
+    return speedup, (c0, c1, u)
+
+
+HEAD = re.compile(r"^(mgpu_(?:table|row)_nccl) (\S+) K=(\d+)( serial)?( split)?: median")
 EXCH = re.compile(r"^\s+exchange: ([\d.]+) MB/batch")
 RANK = re.compile(r"^\s+rank (\d+): (\d+) tables, (\d+) samples, lookup ([\d.]+) ms, exchange ([\d.]+) ms")
 
@@ -117,7 +174,7 @@ def parse_run_log(path):
     for line in open(path, errors="replace"):
         m = HEAD.match(line)
         if m:
-            cur = None if m.group(4) else [m.group(1), m.group(2), int(m.group(3)), 0.0, []]
+            cur = None if m.group(4) or m.group(5) else [m.group(1), m.group(2), int(m.group(3)), 0.0, []]
             if cur:
                 blocks[(cur[0], cur[1], cur[2])].append(cur)
             continue
@@ -262,8 +319,17 @@ def cmd_scaling(a):
     ldata, _ = load(files(a.dir, "lsweep_r*.csv"))
     ls = sorted({int(m.group(1)) for k in ldata if (m := re.search(r"_L(\d+)$", k[2]))})
     if ls:
-        r = parse_r(a.a2a or os.path.join(a.dir, "bench_alltoall.txt"), a.r)
+        a2a = a.a2a or os.path.join(a.dir, "bench_alltoall.txt")
+        r = parse_r(a2a, a.r)
+        fits = fit_alltoall(a2a)
         lk = sorted({k[3] for k in ldata if k[3] > 1})
+        cfg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "configs", "small.cfg")
+        num_tables = int(re.search(r"^num_tables\s*=\s*(\d+)", open(cfg).read(), re.M).group(1))
+        model, coef = latency_model(ldata, ls, fits, num_tables)
+        if model:
+            for K in sorted(fits):
+                lines.append(f"alltoall fit K={K}  alpha {fits[K][0] * 1e3:.1f} us  beta {fits[K][1] / 1e6:.1f} GB/s per peer")
+            lines.append(f"lookup fit  {coef[0] * 1e3:.1f} us + {coef[1] * 1e3:.2f} us * L   unpack {coef[2] * 1e3:.1f} us")
         fig, axes = plt.subplots(1, 2, figsize=(10, 4))
         for ax, stage, title in ((axes[0], "embedding", "Embedding stage"), (axes[1], "total", "Total time per batch")):
             for K in lk:
@@ -280,8 +346,14 @@ def cmd_scaling(a):
                 p = ax.plot(xs, ys, marker="o", label=f"K={K} measured")
                 if stage == "embedding" and K in r:
                     grid = [2 ** (i / 4) for i in range(0, int(4 * math.log2(max(ls))) + 1)]
-                    ax.plot(grid, [K / (1 + (K - 1) / K * r[K] / L) for L in grid], "--", color=p[0].get_color(),
-                            label=f"K={K} model, r={r[K]:.1f}")
+                    ax.plot(grid, [K / (1 + (K - 1) / K * r[K] / L) for L in grid], ":", color=p[0].get_color(),
+                            label=f"K={K} peak-bandwidth model, r={r[K]:.1f}")
+                if stage == "embedding" and model and K in fits:
+                    grid = [2 ** (i / 4) for i in range(0, int(4 * math.log2(max(ls))) + 1)]
+                    ax.plot(grid, [model(K, L) for L in grid], "--", color=p[0].get_color(), label=f"K={K} latency model")
+                    for L, got in zip(xs, ys):
+                        old = f"  peak-bw model {K / (1 + (K - 1) / K * r[K] / L):.2f}" if K in r else ""
+                        lines.append(f"model embedding K={K} L={L:3d}  measured {got:.2f}  latency model {model(K, L):.2f}{old}")
             ax.set_xscale("log", base=2)
             ax.set_xlabel("pooling factor L")
             ax.set_ylabel("speedup over 1 GPU")

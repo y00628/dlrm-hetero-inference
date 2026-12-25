@@ -13,7 +13,8 @@ const int TIMED_BATCHES = 50;
 
 // stage name -> one time in ms per timed batch
 // stage names: cpu_gather, h2d, lookup, exchange, dense_bot, interact_top, total
-//              (multi-GPU also writes embedding = lookup + exchange on one rank, max over ranks)
+//              (multi-GPU also writes embedding = lookup + exchange on one rank, max over ranks,
+//              and peer_wait with --split-exchange)
 typedef std::map<std::string, std::vector<double>> StageTimes;
 
 inline double now_ms() {

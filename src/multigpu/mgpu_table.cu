@@ -1,8 +1,11 @@
 // mgpu_table: table-wise (default) or row-wise sharding over K GPUs, one thread per GPU.
 // -DMGPU_EMUL: all ranks on GPU 0, exchange by D2D copies (correctness only).
-// Usage: ./bin/mgpu_table_{emul,nccl} <config> [results.csv] [--gpus K] [--serial] [--rowwise]
+// Usage: ./bin/mgpu_table_{emul,nccl} <config> [results.csv] [--gpus K] [--serial] [--rowwise] [--split-exchange]
 //   --serial   bottom MLP on the sparse stream too (no overlap); CSV variant "serial"
 //   --rowwise  every rank owns a slice of rows of every table; reduce-scatter instead of all-to-all
+//   --split-exchange   every rank waits on the host until all lookups are done, then starts the exchange; stage
+//               "peer_wait" is that wait and "exchange" is then the transfer (+ unpack) alone. The extra sync changes
+//               total time, so compare these runs only with each other; CSV variant "split" / "serial-split"
 // Stage times are the max over ranks, so they do not add up to total.
 
 #include <algorithm>
@@ -42,7 +45,7 @@ static double median(vector<double> v) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        printf("usage: %s <config> [results.csv] [--gpus K] [--serial] [--rowwise]\n", argv[0]);
+        printf("usage: %s <config> [results.csv] [--gpus K] [--serial] [--rowwise] [--split-exchange]\n", argv[0]);
         return 1;
     }
     Config cfg = load_config(argv[1]);
@@ -53,7 +56,7 @@ int main(int argc, char** argv) {
     int K;
     CUDA_CHECK(cudaGetDeviceCount(&K));
 #endif
-    bool serial = false, rowwise = false;
+    bool serial = false, rowwise = false, split = false;
     for (int a = 2; a < argc; a++) {
         string arg = argv[a];
         if (arg == "--gpus" && a + 1 < argc) {
@@ -62,6 +65,8 @@ int main(int argc, char** argv) {
             serial = true;
         } else if (arg == "--rowwise") {
             rowwise = true;
+        } else if (arg == "--split-exchange") {
+            split = true;
         } else if (arg.size() > 4 && arg.substr(arg.size() - 4) == ".csv") {
             csv = arg;
         } else {
@@ -91,7 +96,9 @@ int main(int argc, char** argv) {
 #endif
 
     // times[r][stage][batch], written only by rank r
-    vector<vector<vector<double>>> times(K, vector<vector<double>>(STAGES.size()));
+    vector<string> stages = STAGES;
+    if (split) stages.push_back("peer_wait");
+    vector<vector<vector<double>>> times(K, vector<vector<double>>(stages.size()));
     // full-batch dumps, each rank fills its slice
     vector<float> h_pooled((size_t)B * M * D), h_ctr(B);
 
@@ -204,6 +211,15 @@ int main(int argc, char** argv) {
             launch_pool(d_table, d_offsets, d_rows, fb.num_bags, D, nullptr, d_send, s_sparse);
             lookup_timer.stop(s_sparse);
 
+            // host time from this rank's lookup being done to every rank's lookup being done
+            double peer_wait = 0;
+            if (split) {
+                CUDA_CHECK(cudaStreamSynchronize(s_sparse));
+                double w0 = now_ms();
+                bar.wait();
+                peer_wait = now_ms() - w0;
+            }
+
             ex_timer.start(s_sparse);
             if (rowwise) {
                 reduce_scatter(ctx, r, M, d_send, d_pooled, s_sparse);
@@ -245,6 +261,7 @@ int main(int argc, char** argv) {
                 float emb = 0;
                 CUDA_CHECK(cudaEventElapsedTime(&emb, lookup_timer.start_ev, ex_timer.stop_ev));
                 times[r][6].push_back(emb);
+                if (split) times[r][7].push_back(peer_wait);
             }
         }
         bar.wait();  // peers done reading d_send
@@ -277,25 +294,29 @@ int main(int argc, char** argv) {
 
     // slowest rank per stage and batch
     StageTimes st;
-    for (size_t s = 0; s < STAGES.size(); s++) {
+    for (size_t s = 0; s < stages.size(); s++) {
         for (int i = 0; i < TIMED_BATCHES; i++) {
             double m = 0;
             for (int r = 0; r < K; r++) m = max(m, times[r][s][i]);
-            st[STAGES[s]].push_back(m);
+            st[stages[s]].push_back(m);
         }
     }
 
     double tot = median(st["total"]);
-    printf("%s %s K=%d%s: median %.2f ms/batch (B=%d) -> %.0f samples/s\n", IMPL.c_str(), cfg.name.c_str(), K,
-           serial ? " serial" : "", tot, B, B / (tot / 1000.0));
+    printf("%s %s K=%d%s%s: median %.2f ms/batch (B=%d) -> %.0f samples/s\n", IMPL.c_str(), cfg.name.c_str(), K,
+           serial ? " serial" : "", split ? " split" : "", tot, B, B / (tot / 1000.0));
     i64 bytes = rowwise ? rowwise_cross_bytes(ctx, M) : cross_gpu_bytes(ctx);
     printf("  exchange: %.2f MB/batch across GPUs\n", bytes / 1e6);
-    for (int r = 0; r < K; r++)
-        printf("  rank %d: %d tables, %d samples, lookup %.3f ms, exchange %.3f ms, embedding %.3f ms\n", r,
+    for (int r = 0; r < K; r++) {
+        printf("  rank %d: %d tables, %d samples, lookup %.3f ms, exchange %.3f ms, embedding %.3f ms", r,
                rowwise ? M : ctx.Ms[r], ctx.Bs[r], median(times[r][1]), median(times[r][2]), median(times[r][6]));
+        if (split) printf(", peer wait %.3f ms", median(times[r][7]));
+        printf("\n");
+    }
 #ifdef MGPU_EMUL
     printf("  (emul: all ranks share one GPU, times are not scaling results)\n");
 #endif
-    append_results(csv, cfg, IMPL, serial ? "serial" : "", K, st);
+    string variant = serial ? (split ? "serial-split" : "serial") : (split ? "split" : "");
+    append_results(csv, cfg, IMPL, variant, K, st);
     return 0;
 }
